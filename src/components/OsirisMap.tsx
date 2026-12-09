@@ -3,6 +3,21 @@
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { escapeHtml, escapeProps, safeUrl, safeColor, jsArgAttr } from '@/lib/html';
+
+// AIS ship categories (see src/lib/maritime/ais.ts → shipCategory)
+const SHIP_COLORS: Record<string, string> = {
+  military: '#FF1744', tanker: '#FF9500', cargo: '#00BCD4', passenger: '#B388FF',
+  fishing: '#76FF03', service: '#FFD740', tug: '#FFD740', pleasure: '#80DEEA', other: '#E0E0E0',
+};
+const SHIP_COLOR_UNKNOWN = '#9E9E9E';
+const shipColorExpr = ['match', ['get', 'type'], ...Object.entries(SHIP_COLORS).flat(), SHIP_COLOR_UNKNOWN] as any;
+// AIS navigational status codes
+const NAV_STATUS: Record<number, string> = {
+  0: 'Under way', 1: 'At anchor', 2: 'Not under command', 3: 'Restricted manoeuvrability',
+  4: 'Constrained by draught', 5: 'Moored', 6: 'Aground', 7: 'Fishing', 8: 'Under way (sail)',
+};
+const RISK_COLORS: Record<string, string> = { CRITICAL: '#FF1744', HIGH: '#FF9500', ELEVATED: '#FFD700', MODERATE: '#4FC3F7', LOW: '#00E676' };
 
 interface NautikosMapProps {
   data: any;
@@ -376,7 +391,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
       }});
       map.addLayer({ id: 'choke-dots', type: 'circle', source: 'maritime-choke', paint: {
         'circle-radius': ['interpolate',['linear'],['zoom'], 1,4, 5,7, 10,12],
-        'circle-color': ['match', ['get','risk'], 'CRITICAL','#FF1744', 'HIGH','#FF9500', 'ELEVATED','#FFD700', '#00E676'],
+        'circle-color': ['match', ['get','risk'], 'CRITICAL','#FF1744', 'HIGH','#FF9500', 'ELEVATED','#FFD700', 'MODERATE','#4FC3F7', '#00E676'],
         'circle-opacity': 0.9,
         'circle-stroke-width': 2, 'circle-stroke-color': '#FF9500', 'circle-stroke-opacity': 0.5,
       }});
@@ -551,13 +566,13 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
       // Maritime Ships (moving entities)
       map.addLayer({ id: 'ship-dots', type: 'circle', source: 'maritime-ships', paint: {
         'circle-radius': ['interpolate',['linear'],['zoom'], 1,2, 5,4, 10,6],
-        'circle-color': ['match', ['get','type'], 'military','#FF1744', 'tanker','#FF9500', 'cargo','#00BCD4', '#fff'],
+        'circle-color': shipColorExpr,
         'circle-opacity': 0.8,
       }});
       map.addLayer({ id: 'ship-label', type: 'symbol', source: 'maritime-ships', minzoom: 5, layout: {
         'text-field': ['get','name'], 'text-size': 9, 'text-font': ['Open Sans Regular'],
         'text-offset': [0, 1.2], 'text-allow-overlap': false,
-      }, paint: { 'text-color': ['match', ['get','type'], 'military','#FF1744', 'tanker','#FF9500', 'cargo','#00BCD4', '#fff'], 'text-halo-color': '#000', 'text-halo-width': 1 }});
+      }, paint: { 'text-color': shipColorExpr, 'text-halo-color': '#000', 'text-halo-width': 1 }});
 
       setMapReady(true);
     });
@@ -586,9 +601,12 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     ['fl-commercial','fl-private','fl-jets','fl-military'].forEach(layer => {
       map.on('click', layer, e => {
         if (!e.features?.length) return;
-        const p = e.features[0].properties as any;
+        const raw = e.features[0].properties as any;
+        const p = escapeProps(raw);
         const coords = (e.features[0].geometry as any).coordinates;
         const cs = (p.callsign||'').trim();
+        const csUrl = encodeURIComponent((raw.callsign||'').trim());
+        const icaoUrl = encodeURIComponent(raw.icao24||'');
         popup(coords, `<div style="${pStyle}border:1px solid rgba(212,175,55,0.3);">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <span style="color:#D4AF37;font-size:16px;font-weight:700;letter-spacing:0.1em;">${cs}</span>
@@ -603,11 +621,11 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
             <div><span style="color:#5C5A54;font-size:9px;">POS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(2)},${coords[0].toFixed(2)}</span></div>
           </div>
           <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;">
-            <a href="https://www.flightaware.com/live/flight/${cs}" target="_blank" style="${linkStyle}color:#D4AF37;border:1px solid rgba(212,175,55,0.4);background:rgba(212,175,55,0.1);">⚡ FLIGHTAWARE</a>
-            <a href="https://globe.adsbexchange.com/?icao=${p.icao24||''}" target="_blank" style="${linkStyle}color:#00E5FF;border:1px solid rgba(0,229,255,0.4);background:rgba(0,229,255,0.1);">📡 ADS-B</a>
-            <a href="https://www.radarbox.com/data/flights/${cs}" target="_blank" style="${linkStyle}color:#FF69B4;border:1px solid rgba(255,105,180,0.4);background:rgba(255,105,180,0.1);">📍 RADARBOX</a>
+            <a href="https://www.flightaware.com/live/flight/${csUrl}" target="_blank" style="${linkStyle}color:#D4AF37;border:1px solid rgba(212,175,55,0.4);background:rgba(212,175,55,0.1);">⚡ FLIGHTAWARE</a>
+            <a href="https://globe.adsbexchange.com/?icao=${icaoUrl}" target="_blank" style="${linkStyle}color:#00E5FF;border:1px solid rgba(0,229,255,0.4);background:rgba(0,229,255,0.1);">📡 ADS-B</a>
+            <a href="https://www.radarbox.com/data/flights/${csUrl}" target="_blank" style="${linkStyle}color:#FF69B4;border:1px solid rgba(255,105,180,0.4);background:rgba(255,105,180,0.1);">📍 RADARBOX</a>
           </div>
-          <button onclick="window.openOsirisIntel({ callsign: '${cs}', icao24: '${p.icao24||''}', model: '${p.model||''}', registration: '${p.registration||''}' })" style="width:100%;margin-top:8px;padding:6px 12px;background:rgba(212,175,55,0.15);border:1px solid rgba(212,175,55,0.5);color:#D4AF37;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ DEEP DIVE INTEL ]</button>
+          <button onclick="window.openOsirisIntel(${jsArgAttr({ callsign: (raw.callsign||'').trim(), icao24: raw.icao24||'', model: raw.model||'', registration: raw.registration||'' })})" style="width:100%;margin-top:8px;padding:6px 12px;background:rgba(212,175,55,0.15);border:1px solid rgba(212,175,55,0.5);color:#D4AF37;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ DEEP DIVE INTEL ]</button>
         </div>`);
       });
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -641,7 +659,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Earthquakes (with USGS link) ──
     map.on('click', 'eq-circles', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,149,0,0.3);">
         <div style="color:#FF9500;font-size:14px;font-weight:700;margin-bottom:4px;">M${p.magnitude} EARTHQUAKE</div>
@@ -650,30 +669,32 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           <div><span style="color:#5C5A54;">DEPTH</span><br/><span style="color:#E8E6E0;">${p.depth||'—'}km</span></div>
           <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}, ${coords[0].toFixed(3)}</span></div>
         </div>
-        <a href="${p.source === 'NIGGG-BAS' ? 'https://ndc.niggg.bas.bg/' : `https://earthquake.usgs.gov/earthquakes/eventpage/${p.id||''}`}" target="_blank" style="${linkStyle}color:#FF9500;border:1px solid rgba(255,149,0,0.4);background:rgba(255,149,0,0.1);">📊 ${p.source === 'NIGGG-BAS' ? 'NIGGG-BAS' : 'USGS DETAILS'}</a>
+        <a href="${p.source === 'NIGGG-BAS' ? 'https://ndc.niggg.bas.bg/' : `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(raw.id||'')}`}" target="_blank" style="${linkStyle}color:#FF9500;border:1px solid rgba(255,149,0,0.4);background:rgba(255,149,0,0.1);">📊 ${p.source === 'NIGGG-BAS' ? 'NIGGG-BAS' : 'USGS DETAILS'}</a>
       </div>`);
     });
 
     // ── Satellites (SatNOGS powered) ──
     map.on('click', 'sat-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(212,175,55,0.3);">
         <div style="color:#D4AF37;font-size:12px;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">🛰️ ${p.name}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;font-size:9px;margin-bottom:8px;">
-          <div><span style="color:#5C5A54;">MISSION</span><br/><span style="color:${p.color||'#aaa'};">${p.mission||'Unknown'}</span></div>
+          <div><span style="color:#5C5A54;">MISSION</span><br/><span style="color:${safeColor(raw.color)};">${p.mission||'Unknown'}</span></div>
           <div><span style="color:#5C5A54;">ALT</span><br/><span style="color:#00E5FF;">${p.alt ? p.alt+' km' : '—'}</span></div>
           <div><span style="color:#5C5A54;">POS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(2)}°, ${coords[0].toFixed(2)}°</span></div>
         </div>
-        ${p.noradId ? `<a href="https://db.satnogs.org/satellite/${p.noradId}/" target="_blank" style="display:block;text-align:center;padding:4px;margin-top:6px;font-size:8px;font-family:monospace;letter-spacing:0.1em;text-decoration:none;color:#00E5FF;border:1px solid rgba(0,229,255,0.4);background:rgba(0,229,255,0.1);border-radius:2px;cursor:pointer;">🔭 SOURCE: SATNOGS</a>` : ''}
+        ${p.noradId ? `<a href="https://db.satnogs.org/satellite/${encodeURIComponent(raw.noradId)}/" target="_blank" style="display:block;text-align:center;padding:4px;margin-top:6px;font-size:8px;font-family:monospace;letter-spacing:0.1em;text-decoration:none;color:#00E5FF;border:1px solid rgba(0,229,255,0.4);background:rgba(0,229,255,0.1);border-radius:2px;cursor:pointer;">🔭 SOURCE: SATNOGS</a>` : ''}
       </div>`);
     });
 
     // ── Fires (with NASA FIRMS link) ──
     map.on('click', 'fires-heat', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,107,0,0.3);">
         <div style="color:#FF6B00;font-size:12px;font-weight:700;margin-bottom:6px;">🔥 ACTIVE FIRE DETECTED</div>
@@ -688,7 +709,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Malware Threats (Abuse.ch) ──
     map.on('click', 'malware-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,23,68,0.3);">
         <div style="color:#FF1744;font-size:14px;font-weight:700;margin-bottom:4px;">MALWARE / BOTNET</div>
@@ -698,14 +720,15 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           <div><span style="color:#5C5A54;">STATUS</span><br/><span style="color:#E8E6E0;">${p.status}</span></div>
         </div>
         <a href="https://feodotracker.abuse.ch/browse/" target="_blank" style="${linkStyle}color:#FF1744;border:1px solid rgba(255,23,68,0.4);background:rgba(255,23,68,0.1);">[?] ABUSE.CH INTELLIGENCE</a>
-        <button onclick="window.openOsirisIntel({ type: 'ip', ip: '${p.ip}', threat_type: '${p.malware || p.threat_type || ''}', status: '${p.status || ''}' })" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
+        <button onclick="window.openOsirisIntel(${jsArgAttr({ type: 'ip', ip: raw.ip, threat_type: raw.malware || raw.threat_type || '', status: raw.status || '' })})" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
       </div>`);
     });
 
     // ── Internet Outages (IODA) ──
     map.on('click', 'ioda-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(0,229,255,0.3);">
         <div style="color:#00E5FF;font-size:14px;font-weight:700;margin-bottom:4px;">INTERNET OUTAGE</div>
@@ -715,20 +738,21 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           <div><span style="color:#5C5A54;">SCORE</span><br/><span style="color:#E8E6E0;">${(p.score*100).toFixed(1)}%</span></div>
         </div>
         <a href="https://ioda.inetintel.cc.gatech.edu/" target="_blank" style="${linkStyle}color:#00E5FF;border:1px solid rgba(0,229,255,0.4);background:rgba(0,229,255,0.1);">[?] IODA GEORGIA TECH</a>
-        <button onclick="window.openOsirisIntel({ type: 'country', country: '${p.country}' })" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(118,255,3,0.15);border:1px solid rgba(118,255,3,0.5);color:#76FF03;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ COUNTRY INTEL ]</button>
+        <button onclick="window.openOsirisIntel(${jsArgAttr({ type: 'country', country: raw.country })})" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(118,255,3,0.15);border:1px solid rgba(118,255,3,0.5);color:#76FF03;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ COUNTRY INTEL ]</button>
       </div>`);
     });
 
     // ── GDELT Conflicts (with source article) ──
     map.on('click', 'gdelt-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,61,61,0.3);">
         <div style="color:#FF3D3D;font-size:12px;font-weight:700;margin-bottom:6px;">⚠️ CONFLICT EVENT</div>
         <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;line-height:1.4;">${p.name||'Unclassified incident'}</div>
         <div style="display:flex;gap:6px;">
-          ${p.url ? `<a href="${p.url}" target="_blank" style="${linkStyle}color:#FF3D3D;border:1px solid rgba(255,61,61,0.4);background:rgba(255,61,61,0.1);">SOURCE</a>` : ''}
+          ${safeUrl(raw.url) ? `<a href="${safeUrl(raw.url)}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#FF3D3D;border:1px solid rgba(255,61,61,0.4);background:rgba(255,61,61,0.1);">SOURCE</a>` : ''}
           <a href="https://www.google.com/maps/@${coords[1]},${coords[0]},12z" target="_blank" style="${linkStyle}color:#448AFF;border:1px solid rgba(68,138,255,0.4);background:rgba(68,138,255,0.1);">MAP</a>
         </div>
       </div>`);
@@ -737,7 +761,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Global Event / Conflict Markers ──
     map.on('click', 'conflict-icons', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.severity === 'war' ? '#FF1744' : p.severity === 'high' ? '#FF9500' : '#FFD500';
       popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
@@ -763,9 +788,10 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     ['sdk-sea','sdk-sea-glow','sdk-air','sdk-air-glow','sdk-intel','sdk-intel-glow'].forEach(layer => {
       map.on('click', layer, e => {
         if (!e.features?.length) return;
-        const p = e.features[0].properties as any;
+        const raw = e.features[0].properties as any;
+        const p = escapeProps(raw);
         const coords = e.lngLat;
-        const srcUrl = p.url || SDK_SOURCE_URLS[p.source] || 'https://osirisai.live';
+        const srcUrl = safeUrl(raw.url) || SDK_SOURCE_URLS[raw.source] || 'https://aisstream.io';
         const domainLabel = p.domain === 'SEA' ? '⚓ MARITIME' : p.domain === 'AIR' ? '✈ AIR CORRIDOR' : '🛡 NAVAL INTEL';
         const domainColor = p.domain === 'SEA' ? '#4FC3F7' : p.domain === 'AIR' ? '#B3E5FC' : '#81D4FA';
         const linkStyle = 'text-decoration:none;padding:3px 8px;border-radius:4px;font-size:9px;font-weight:700;letter-spacing:0.05em;';
@@ -793,8 +819,9 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
 
     // ── Scan Targets click ──
     map.on('click', 'scan-targets-dots', (e: any) => {
-      const p = e.features?.[0]?.properties;
-      if (!p) return;
+      const raw = e.features?.[0]?.properties;
+      const p = raw ? escapeProps(raw) : null;
+      if (!p || !raw) return;
       const coords = e.features[0].geometry.coordinates.slice();
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,61,61,0.5);">
         <div style="color:#FF3D3D;font-size:12px;font-weight:700;margin-bottom:6px;">🎯 TARGET: ${p.id}</div>
@@ -803,17 +830,18 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           <div><span style="color:#5C5A54;">TYPE</span><br/><span style="color:#00E5FF;">${(p.type || 'UNKNOWN').toUpperCase()}</span></div>
           <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°</span></div>
         </div>
-        <button onclick="window.openOsirisIntel({ type: 'ip', ip: '${p.id}' })" style="width:100%;margin-top:8px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
+        <button onclick="window.openOsirisIntel(${jsArgAttr({ type: 'ip', ip: raw.id })})" style="width:100%;margin-top:8px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
       </div>`);
     });
 
     // ── SCM Suppliers ──
     map.on('click', 'scm-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.risk_level === 'CRITICAL' ? '#FF1744' : p.risk_level === 'HIGH' ? '#FF9500' : '#00BCD4';
-      const activeThreats = p.active_threats ? JSON.parse(p.active_threats) : [];
+      const activeThreats: string[] = raw.active_threats ? JSON.parse(raw.active_threats).map(escapeHtml) : [];
       
       let threatsHtml = '';
       if (activeThreats.length > 0) {
@@ -834,15 +862,16 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
 
     // ── IP Sweep device click ──
     map.on('click', 'sweep-device-dots', (e: any) => {
-      const p = e.features?.[0]?.properties;
-      if (!p) return;
+      const raw = e.features?.[0]?.properties;
+      const p = raw ? escapeProps(raw) : null;
+      if (!p || !raw) return;
       const coords = e.features[0].geometry.coordinates.slice();
-      const ports = JSON.parse(p.ports || '[]');
-      const vulns = JSON.parse(p.vulns || '[]');
-      const hostnames = JSON.parse(p.hostnames || '[]');
+      const ports = JSON.parse(raw.ports || '[]').map(escapeHtml);
+      const vulns = JSON.parse(raw.vulns || '[]').map(escapeHtml);
+      const hostnames = JSON.parse(raw.hostnames || '[]').map(escapeHtml);
       const riskColors: Record<string, string> = { CRITICAL: '#FF3D3D', HIGH: '#FF6B00', MEDIUM: '#FFD700', LOW: '#76FF03', INFO: '#5C5A54' };
       popup(coords, `<div style="font-family:monospace;font-size:11px;color:#E8E6E0;">
-        <div style="font-size:13px;font-weight:bold;margin-bottom:6px;color:${p.color};">${p.device_type}</div>
+        <div style="font-size:13px;font-weight:bold;margin-bottom:6px;color:${safeColor(raw.color)};">${p.device_type}</div>
         <div style="font-size:12px;margin-bottom:8px;color:#fff;">${p.ip}</div>
         ${hostnames.length > 0 ? `<div style="font-size:9px;color:#8A8880;margin-bottom:6px;">${hostnames.join(', ')}</div>` : ''}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
@@ -851,17 +880,18 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
         </div>
         <div style="font-size:9px;color:#8A8880;margin-bottom:6px;">Open: ${ports.slice(0, 12).join(', ')}${ports.length > 12 ? ' ...' : ''}</div>
         ${vulns.length > 0 ? `<div style="font-size:9px;color:#FF3D3D;margin-bottom:6px;">⚠ CVEs: ${vulns.slice(0, 5).join(', ')}${vulns.length > 5 ? ` +${vulns.length - 5} more` : ''}</div>` : ''}
-        <button onclick="window.openOsirisIntel({ type: 'ip', ip: '${p.ip}' })" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
+        <button onclick="window.openOsirisIntel(${jsArgAttr({ type: 'ip', ip: raw.ip })})" style="width:100%;margin-top:6px;padding:6px 12px;background:rgba(255,109,0,0.15);border:1px solid rgba(255,109,0,0.5);color:#FF6D00;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ IP INTEL DEEP DIVE ]</button>
       </div>`);
     });
 
     // ── Balloons / Sondes ──
     map.on('click', 'balloon-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
-      popup(coords, `<div style="${pStyle}border:1px solid ${p.color}40;">
-        <div style="color:${p.color};font-size:12px;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">🎈 ${p.callsign}</div>
+      popup(coords, `<div style="${pStyle}border:1px solid ${safeColor(raw.color)}40;">
+        <div style="color:${safeColor(raw.color)};font-size:12px;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">🎈 ${p.callsign}</div>
         <div style="font-size:9px;color:#aaa;margin-bottom:8px;">${p.type.toUpperCase()} / STATUS: ${p.status.toUpperCase()}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
           <div><span style="color:#5C5A54;">ALTITUDE</span><br/><span style="color:#E8E6E0;">${p.altitude} m</span></div>
@@ -875,7 +905,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Radiation ──
     map.on('click', 'rad-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.status === 'DANGER' ? '#FF1744' : p.status === 'WARNING' ? '#FF9500' : '#AB47BC';
       popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
@@ -892,28 +923,43 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Maritime Ships ──
     map.on('click', 'ship-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
-      const color = p.type === 'military' ? '#FF1744' : p.type === 'tanker' ? '#FF9500' : '#00BCD4';
+      const color = SHIP_COLORS[raw.type] || SHIP_COLOR_UNKNOWN;
+      const cell = (label: string, value: string) => `<div><span style="color:#5C5A54;">${label}</span><br/><span style="color:#E8E6E0;">${value}</span></div>`;
+      const nav = typeof raw.navStatus === 'number' ? (NAV_STATUS[raw.navStatus] || `Status ${raw.navStatus}`) : '—';
+      const mmsiUrl = encodeURIComponent(raw.mmsi || '');
       popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-          <span style="color:${color};font-size:12px;font-weight:700;letter-spacing:0.1em;">🚢 ${p.name}</span>
-          <span style="color:#aaa;font-size:9px;">${p.flag}</span>
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <span style="color:${color};font-size:12px;font-weight:700;letter-spacing:0.1em;">🚢 ${p.name || 'MMSI ' + p.mmsi}</span>
+          <span style="color:#aaa;font-size:9px;">${escapeHtml(String(raw.type || 'unknown').toUpperCase())}</span>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
-          <div><span style="color:#5C5A54;">TYPE</span><br/><span style="color:${color};">${p.type.toUpperCase()}</span></div>
-          <div><span style="color:#5C5A54;">SPEED</span><br/><span style="color:#E8E6E0;">${p.speed} knots</span></div>
-          <div><span style="color:#5C5A54;">HEADING</span><br/><span style="color:#E8E6E0;">${p.heading}°</span></div>
-          <div><span style="color:#5C5A54;">DEST</span><br/><span style="color:#E8E6E0;">${p.destination || 'UNKNOWN'}</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:9px;">
+          ${cell('MMSI', p.mmsi || '—')}
+          ${cell('IMO', p.imo || '—')}
+          ${cell('CALLSIGN', p.callsign || '—')}
+          ${cell('SPEED', typeof raw.speed === 'number' ? raw.speed + ' kn' : '—')}
+          ${cell('HEADING', typeof raw.heading === 'number' ? raw.heading + '°' : '—')}
+          ${cell('STATUS', escapeHtml(nav))}
+          ${cell('DEST', p.destination || '—')}
+          ${cell('DRAUGHT', typeof raw.draught === 'number' ? raw.draught + ' m' : '—')}
+          ${cell('LENGTH', typeof raw.length === 'number' ? raw.length + ' m' : '—')}
         </div>
-        <button onclick="window.openOsirisIntel({ type: 'vessel', name: '${p.name}', imo: '${p.imo||''}', mmsi: '${p.mmsi||''}', flag: '${p.flag||''}', speed: ${p.speed||0}, destination: '${p.destination||''}' })" style="width:100%;margin-top:8px;padding:6px 12px;background:${color}30;border:1px solid ${color}80;color:${color};font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ VESSEL INTEL ]</button>
+        <div style="font-size:8px;color:#5C5A54;margin-top:6px;">Last AIS fix ${typeof raw.age_s === 'number' ? Math.round(raw.age_s / 60) + ' min ago' : '—'} · aisstream.io</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a href="https://www.marinetraffic.com/en/ais/details/ships/mmsi:${mmsiUrl}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:${color};border:1px solid ${color}60;background:${color}18;">MARINETRAFFIC</a>
+          <a href="https://www.vesselfinder.com/vessels/details/${mmsiUrl}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#E8E6E0;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.06);">VESSELFINDER</a>
+        </div>
+        <button onclick="window.openOsirisIntel(${jsArgAttr({ type: 'vessel', name: raw.name || '', imo: raw.imo || '', mmsi: raw.mmsi || '', speed: raw.speed || 0, destination: raw.destination || '' })})" style="width:100%;margin-top:8px;padding:6px 12px;background:${color}30;border:1px solid ${color}80;color:${color};font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:bold;letter-spacing:0.1em;border-radius:4px;cursor:pointer;">[ VESSEL INTEL ]</button>
       </div>`);
     });
 
     // ── Weather Events (NASA EONET) ──
     map.on('click', 'weather-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       const iconEmoji = p.icon === 'cyclone' ? '🌀' : p.icon === 'volcano' ? '🌋' : '⚡';
       popup(coords, `<div style="${pStyle}border:1px solid rgba(224,64,251,0.3);">
@@ -924,8 +970,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°</span></div>
         </div>
         <div style="display:flex;gap:6px;">
-          ${p.source ? `<a href="${p.source}" target="_blank" style="${linkStyle}color:#E040FB;border:1px solid rgba(224,64,251,0.4);background:rgba(224,64,251,0.1);">📡 SOURCE</a>` : ''}
-          <a href="https://eonet.gsfc.nasa.gov/api/v3/events/${p.id || ''}" target="_blank" style="${linkStyle}color:#D4AF37;border:1px solid rgba(212,175,55,0.4);background:rgba(212,175,55,0.1);">🛰️ NASA EONET</a>
+          ${safeUrl(raw.source) ? `<a href="${safeUrl(raw.source)}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#E040FB;border:1px solid rgba(224,64,251,0.4);background:rgba(224,64,251,0.1);">📡 SOURCE</a>` : ''}
+          <a href="https://eonet.gsfc.nasa.gov/api/v3/events/${encodeURIComponent(raw.id || '')}" target="_blank" style="${linkStyle}color:#D4AF37;border:1px solid rgba(212,175,55,0.4);background:rgba(212,175,55,0.1);">🛰️ NASA EONET</a>
         </div>
       </div>`);
     });
@@ -933,7 +979,8 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     // ── Nuclear Infrastructure ──
     map.on('click', 'infra-dots', e => {
       if (!e.features?.length) return;
-      const p = e.features[0].properties as any;
+      const raw = e.features[0].properties as any;
+      const p = escapeProps(raw);
       const coords = (e.features[0].geometry as any).coordinates;
       const statusColor = p.status.includes('SEISMIC RISK') ? '#FF9500' : p.status === 'Active Conflict Zone' ? '#FF1744' : p.status === 'Operational' ? '#76FF03' : '#757575';
       popup(coords, `<div style="${pStyle}border:1px solid rgba(118,255,3,0.3);">
@@ -952,19 +999,23 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
 
     // ── Maritime Ports & Naval Bases ──
     map.on('click', 'maritime-dots', e => {
-      const p = e.features?.[0]?.properties;
-      if (!p) return;
+      const raw = e.features?.[0]?.properties;
+      const p = raw ? escapeProps(raw) : null;
+      if (!p || !raw) return;
       const coords = (e.features![0].geometry as any).coordinates;
       const typeColor = p.type === 'naval' ? '#FF3D3D' : p.type === 'energy' ? '#FF9500' : '#00BCD4';
       const typeLabel = p.type === 'naval' ? 'NAVAL BASE' : p.type === 'energy' ? 'ENERGY PORT' : 'CONTAINER PORT';
       
-      const congestionHtml = p.congestion ? `
+      const congColor = p.congestion === 'SEVERE' ? '#FF1744' : p.congestion === 'CONGESTED' ? '#FF9500' : '#00E676';
+      const congestionHtml = typeof raw.live_ships === 'number' ? `
         <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
-            <div><span style="color:#5C5A54;font-size:9px;">CONGESTION</span><br/><span style="color:${p.congestion === 'SEVERE' ? '#FF1744' : p.congestion === 'CONGESTED' ? '#FF9500' : '#00E676'};font-weight:bold;font-size:10px;">${p.congestion}</span></div>
-            <div><span style="color:#5C5A54;font-size:9px;">EST. DWELL TIME</span><br/><span style="color:#E8E6E0;font-weight:bold;font-size:10px;">${p.dwell_time || 'Unknown'}</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;font-size:9px;">
+            <div><span style="color:#5C5A54;">LIVE AIS (30 km)</span><br/><span style="color:#E8E6E0;font-weight:bold;">${raw.live_ships}</span></div>
+            <div><span style="color:#5C5A54;">AT ANCHOR</span><br/><span style="color:#E8E6E0;font-weight:bold;">${raw.anchored}</span></div>
+            <div><span style="color:#5C5A54;">MOORED</span><br/><span style="color:#E8E6E0;font-weight:bold;">${raw.moored}</span></div>
           </div>
-        </div>` : '';
+          ${p.congestion ? `<div style="font-size:9px;color:#aaa;margin-top:4px;">Congestion (heuristic): <span style="color:${congColor};font-weight:bold;">${p.congestion}</span></div>` : ''}
+        </div>` : `<div style="font-size:8px;color:#5C5A54;margin-top:6px;">Live congestion needs AIS_API_KEY</div>`;
 
       popup(coords, `<div style="${pStyle}border:1px solid ${typeColor}40;">
         <div style="color:${typeColor};font-weight:bold;font-size:11px;margin-bottom:4px;">${p.name}</div>
@@ -978,14 +1029,29 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
 
     // ── Maritime Chokepoints ──
     map.on('click', 'choke-dots', e => {
-      const p = e.features?.[0]?.properties;
-      if (!p) return;
+      const raw = e.features?.[0]?.properties;
+      const p = raw ? escapeProps(raw) : null;
+      if (!p || !raw) return;
       const coords = (e.features![0].geometry as any).coordinates;
-      const riskCol = p.risk === 'CRITICAL' ? '#FF1744' : p.risk === 'HIGH' ? '#FF9500' : p.risk === 'ELEVATED' ? '#FFD700' : '#00E676';
-      popup(coords, `<div style="${pStyle}border:1px solid ${riskCol}40;">
-        <div style="color:#FF9500;font-weight:bold;font-size:11px;margin-bottom:4px;">${p.name}</div>
-        <div style="font-size:9px;color:#aaa;">Traffic: <span style="color:#fff;">${p.traffic}</span></div>
-        <div style="font-size:9px;color:#aaa;">Risk: <span style="color:${riskCol};font-weight:bold;">${p.risk}</span></div>
+      const riskCol = RISK_COLORS[raw.risk] || '#00E676';
+      const fmtPct = (v: unknown) => typeof v === 'number' ? `<span style="color:${v <= -15 ? '#FF9500' : v >= 15 ? '#4FC3F7' : '#E8E6E0'};">${v > 0 ? '+' : ''}${v}%</span>` : '—';
+      const num = (v: unknown) => typeof v === 'number' ? String(v) : '—';
+      popup(coords, `<div style="${pStyle}border:1px solid ${riskCol}40;min-width:240px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <span style="color:#FF9500;font-weight:bold;font-size:11px;">${p.name}</span>
+          <span style="color:${riskCol};font-weight:bold;font-size:10px;">${p.risk}</span>
+        </div>
+        ${p.note ? `<div style="font-size:9px;color:#aaa;margin-bottom:6px;">${p.note}</div>` : ''}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
+          <div><span style="color:#5C5A54;">TRANSITS/DAY (7D)</span><br/><span style="color:#E8E6E0;font-weight:bold;">${num(raw.transits_7d_avg)}</span></div>
+          <div><span style="color:#5C5A54;">1-YR AVG</span><br/><span style="color:#E8E6E0;">${num(raw.transits_baseline_avg)}</span></div>
+          <div><span style="color:#5C5A54;">CHANGE VS 1-YR</span><br/>${fmtPct(raw.change_pct)}</div>
+          <div><span style="color:#5C5A54;">CHANGE VS 2023</span><br/>${fmtPct(raw.change_vs_2023_pct)}</div>
+          <div><span style="color:#5C5A54;">TANKERS/DAY (7D)</span><br/><span style="color:#E8E6E0;">${num(raw.tanker_transits_7d_avg)}</span></div>
+          <div><span style="color:#5C5A54;">LIVE AIS (100 km)</span><br/><span style="color:#E8E6E0;">${num(raw.live_ships)}</span></div>
+        </div>
+        <div style="font-size:9px;color:#aaa;margin-top:6px;">Geopolitical baseline: ${p.geopolitical_risk} · Transit signal: ${p.disruption === 'NO_DATA' ? 'no data' : p.disruption}</div>
+        <div style="font-size:8px;color:#5C5A54;margin-top:4px;">Transits: IMF PortWatch${raw.as_of ? ' · data to ' + p.as_of : ''}</div>
       </div>`);
     });
 
@@ -1148,10 +1214,10 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank } })) : []);
-    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, traffic: c.traffic, risk: c.risk } })) : []);
-    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || s.mmsi?.toString(), type: s.type || 'cargo', speed: s.speed, heading: s.heading, destination: s.destination, flag: s.flag } })) : []);
-  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, activeLayers.maritime, setGeo]);
+    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank, live_ships: p.live_ships, anchored: p.anchored, moored: p.moored, congestion: p.congestion } })) : []);
+    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, risk: c.risk, geopolitical_risk: c.geopolitical_risk, disruption: c.disruption, note: c.note, transits_7d_avg: c.transits_7d_avg, transits_baseline_avg: c.transits_baseline_avg, tanker_transits_7d_avg: c.tanker_transits_7d_avg, change_pct: c.change_pct, change_vs_2023_pct: c.change_vs_2023_pct, live_ships: c.live_ships, as_of: data.maritime_transits_as_of } })) : []);
+    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || '', mmsi: s.mmsi, imo: s.imo, callsign: s.callsign, type: s.type || 'unknown', speed: s.speed, heading: s.heading, navStatus: s.navStatus, destination: s.destination, draught: s.draught, length: s.length, age_s: s.age_s } })) : []);
+  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, data.maritime_transits_as_of, activeLayers.maritime, setGeo]);
 
   useEffect(() => {
     if (!mapReady) return;

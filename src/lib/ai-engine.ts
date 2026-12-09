@@ -1,12 +1,20 @@
 /**
  * ═══════════════════════════════════════════════════════════════
  *  OSIRIS — AI Intelligence Engine
- *  Gemini 2.0 Flash integration for real-time intelligence analysis
+ *  Gemini integration (@google/genai) for real-time intelligence analysis
  *  Designed to correlate multi-domain feeds into actionable briefings
  * ═══════════════════════════════════════════════════════════════
  */
 
-import { GoogleGenerativeAI, type GenerativeModel } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
+
+/**
+ * Gemini model id. Defaults to Google's `gemini-flash-latest` alias, which is
+ * moved to each new Flash release (with notice) instead of being retired
+ * like pinned ids (gemini-2.0-flash was shut down on 2026-06-01). Set
+ * GEMINI_MODEL to pin a specific version.
+ */
+export const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest';
 
 /* ─────────────────────────────────────────────────────────────
    Data Interfaces — Zero `any` types
@@ -143,8 +151,19 @@ Analyze the provided data thoroughly. Be specific — reference actual events, m
    Client Factory
    ───────────────────────────────────────────────────────────── */
 
-export function createGeminiClient(apiKey: string): GoogleGenerativeAI {
-  return new GoogleGenerativeAI(apiKey);
+export function createGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({ apiKey });
+}
+
+async function generate(client: GoogleGenAI, prompt: string): Promise<string> {
+  const response = await client.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: prompt,
+    config: { systemInstruction: SYSTEM_PROMPT },
+  });
+  const text = response.text;
+  if (!text) throw new Error('Gemini returned an empty response (possibly blocked by SAFETY filters)');
+  return text;
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -218,15 +237,10 @@ function serializeContext(context: IntelligenceContext): string {
    ───────────────────────────────────────────────────────────── */
 
 export async function analyzeIntelligence(
-  client: GoogleGenerativeAI,
+  client: GoogleGenAI,
   context: IntelligenceContext,
   userQuery: string
 ): Promise<string> {
-  const model: GenerativeModel = client.getGenerativeModel({
-    model: 'gemini-2.0-flash',
-    systemInstruction: SYSTEM_PROMPT,
-  });
-
   const contextData = serializeContext(context);
 
   const prompt = `## CURRENT OPERATIONAL DATA
@@ -237,9 +251,7 @@ ${userQuery}
 
 Provide your intelligence assessment based on the operational data above and the analyst's query.`;
 
-  const result = await model.generateContent(prompt);
-  const response = result.response;
-  return response.text();
+  return generate(client, prompt);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -247,14 +259,9 @@ Provide your intelligence assessment based on the operational data above and the
    ───────────────────────────────────────────────────────────── */
 
 export async function generateBriefing(
-  client: GoogleGenerativeAI,
+  client: GoogleGenAI,
   context: IntelligenceContext
 ): Promise<string> {
-  const model: GenerativeModel = client.getGenerativeModel({
-    model: 'gemini-2.0-flash',
-    systemInstruction: SYSTEM_PROMPT,
-  });
-
   const contextData = serializeContext(context);
 
   const prompt = `${BRIEFING_PROMPT}
@@ -264,7 +271,5 @@ ${contextData}
 
 Generate the briefing now.`;
 
-  const result = await model.generateContent(prompt);
-  const response = result.response;
-  return response.text();
+  return generate(client, prompt);
 }

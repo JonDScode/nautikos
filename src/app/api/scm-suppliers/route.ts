@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { internalUrl } from '@/lib/internal-url';
+import { distanceKm } from '@/lib/maritime/geo';
 
 /**
  * OSIRIS — SCM Supplier Risk Overlay
@@ -28,15 +30,11 @@ const SUPPLIERS = [
   { id: 'sup-panasonic-nevada', name: 'Panasonic Giga (Tier 1)', city: 'Sparks', country: 'US', lat: 39.539, lng: -119.439, category: 'Battery' },
 ];
 
-export async function GET() {
+export async function GET(request: Request) {
   const dynamicSuppliers = [...SUPPLIERS].map(s => ({ ...s, risk_level: 'NORMAL', active_threats: [] as string[] }));
 
   // Fast distance approximation (km)
-  const getDistanceKm = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-    const dx = (lng1 - lng2) * Math.cos((lat1 + lat2) / 2 * Math.PI / 180);
-    const dy = lat1 - lat2;
-    return Math.sqrt(dx * dx + dy * dy) * 111.32;
-  };
+  const getDistanceKm = distanceKm;
 
   try {
     // 1. Fetch Earthquakes
@@ -58,7 +56,7 @@ export async function GET() {
 
     // 2. Fetch Active Fires (NASA FIRMS mock proxy from local or direct)
     // For performance, we'll fetch from the local fires endpoint since it already aggregates FIRMS
-    const fireRes = await fetch('http://127.0.0.1:3000/api/fires', { signal: AbortSignal.timeout(5000) });
+    const fireRes = await fetch(internalUrl(request, '/api/fires'), { signal: AbortSignal.timeout(5000) });
     if (fireRes.ok) {
       const fireData = await fireRes.json();
       const fires = fireData.data || [];
@@ -72,7 +70,7 @@ export async function GET() {
     }
 
     // 3. Fetch Conflict Zones (GDELT)
-    const gdeltRes = await fetch('http://127.0.0.1:3000/api/gdelt', { signal: AbortSignal.timeout(5000) });
+    const gdeltRes = await fetch(internalUrl(request, '/api/gdelt'), { signal: AbortSignal.timeout(5000) });
     if (gdeltRes.ok) {
       const gdeltData = await gdeltRes.json();
       const conflicts = gdeltData.events || [];

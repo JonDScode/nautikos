@@ -28,13 +28,23 @@ if (!globalForSDK.sdkIngestLog) {
   globalForSDK.sdkIngestLog = [];
 }
 
-// Simple API key validation (in production, use proper auth)
-const VALID_KEYS = new Set([
-  process.env.SDK_INGEST_KEY || 'polybolos-dev-key',
-  'lattice-integration-key',
-]);
+// Ingest is disabled unless SDK_INGEST_KEY is set (comma-separated for
+// several producers). There are deliberately no built-in default keys:
+// anyone who knew one could draw arbitrary entities on every user's map.
+const VALID_KEYS = new Set(
+  (process.env.SDK_INGEST_KEY || '').split(',').map(k => k.trim()).filter(Boolean),
+);
 
 export async function POST(request: NextRequest) {
+  if (VALID_KEYS.size === 0) {
+    return NextResponse.json({
+      accepted: 0,
+      rejected: 0,
+      errors: ['SDK ingest is disabled: set SDK_INGEST_KEY to enable it'],
+      timestamp: new Date().toISOString(),
+    }, { status: 503 });
+  }
+
   try {
     const body = await request.json();
 

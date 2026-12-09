@@ -1,5 +1,6 @@
 
 import { NextResponse } from 'next/server';
+import { getChokepoints, type Chokepoint } from '@/lib/maritime';
 
 /**
  * OSIRIS — Financial Markets & Commodities API
@@ -138,30 +139,28 @@ export async function GET() {
     const indices: Record<string, any> = {};
     for (const { symbol, data } of indexResults) { if (data) indices[INDEX_NAMES[symbol] || symbol] = data; }
 
-    // --- SCM Integration: Chokepoint-Commodity Correlation ---
+    // --- Supply-chain alerts: chokepoint disruption → commodity exposure ---
     const scm_alerts: string[] = [];
     try {
-      const maritimeRes = await fetch('http://127.0.0.1:3000/api/maritime', { signal: AbortSignal.timeout(3000) });
-      if (maritimeRes.ok) {
-        const maritimeData = await maritimeRes.json();
-        const chokepoints = maritimeData.chokepoints || [];
-        
-        const hormuz = chokepoints.find((c: any) => c.name === 'Strait of Hormuz');
-        const suez = chokepoints.find((c: any) => c.name === 'Suez Canal');
-        const panama = chokepoints.find((c: any) => c.name === 'Panama Canal');
-
-        if (hormuz && (hormuz.risk === 'CRITICAL' || hormuz.risk === 'HIGH')) {
-          scm_alerts.push(`🚨 HORMUZ ${hormuz.risk}: High risk of WTI/Brent Crude price spike due to congestion.`);
-        }
-        if (suez && (suez.risk === 'CRITICAL' || suez.risk === 'HIGH')) {
-          scm_alerts.push(`🚨 SUEZ ${suez.risk}: Potential supply chain delays impacting European markets and Energy.`);
-        }
-        if (panama && (panama.risk === 'CRITICAL' || panama.risk === 'HIGH')) {
-          scm_alerts.push(`🚨 PANAMA ${panama.risk}: LNG and Agriculture (Corn/Wheat) shipment delays expected.`);
+      const { chokepoints } = await getChokepoints();
+      const describe = (c: Chokepoint) =>
+        c.change_pct !== null ? ` (transits ${c.change_pct > 0 ? '+' : ''}${c.change_pct}% vs 1-yr avg)` : '';
+      const EXPOSURE: Record<string, string> = {
+        chokepoint6: 'Crude & LNG (Brent/WTI) supply risk',
+        chokepoint1: 'Europe–Asia container and energy flows at risk of delay',
+        chokepoint4: 'Red Sea diversions: longer voyages, higher freight & insurance',
+        chokepoint2: 'LNG and US grain (corn/soy) shipment delays',
+        chokepoint5: 'Asian energy imports and container flows exposed',
+        chokepoint11: 'Electronics / semiconductor supply exposure',
+      };
+      for (const c of chokepoints) {
+        if (!EXPOSURE[c.id]) continue;
+        if (c.disruption === 'HIGH' || c.disruption === 'CRITICAL') {
+          scm_alerts.push(`🚨 ${c.name.toUpperCase()} ${c.disruption}${describe(c)}: ${EXPOSURE[c.id]}.`);
         }
       }
     } catch (e) {
-      // Ignore if maritime is unreachable
+      console.warn('[NAUTIKOS] Chokepoint alerts unavailable:', e instanceof Error ? e.message : e);
     }
 
     return NextResponse.json({

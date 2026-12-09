@@ -450,7 +450,7 @@ export default function AiAnalyst({ data }: AiAnalystProps) {
                   <div className="flex flex-col">
                     <span className="hud-text text-[11px] text-[var(--text-heading)]">NAUTIKOS ANALYST</span>
                     <span className="text-[7px] font-mono tracking-[0.2em] text-[var(--text-muted)]">
-                      GEMINI 2.0 FLASH • ONLINE
+                      GEMINI FLASH • ONLINE
                     </span>
                   </div>
                 </div>

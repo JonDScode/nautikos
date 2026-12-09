@@ -1,20 +1,17 @@
-name: osiris
+name: nautikos
 services:
-  osiris:
-    # Pulls the prebuilt image from GitHub Container Registry. The `build:`
-    # block is kept as a fallback: `docker compose up -d` uses the registry
-    # image if present/pullable, otherwise builds locally from the Dockerfile.
-    # Run `docker compose pull` to fetch the latest published image.
-    image: ghcr.io/aiacos/osiris:latest
+  nautikos:
+    # Built locally from the Dockerfile (no prebuilt image is published yet).
+    image: nautikos:local
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: osiris
-    # Host port is configurable via OSIRIS_PORT in .env (defaults to 3000).
+    container_name: nautikos
+    # Host port is configurable via NAUTIKOS_PORT in .env (defaults to 3000).
     ports:
-      - "${OSIRIS_PORT:-3000}:3000"
-    # Optional API keys / scanner backend — copy .env.template to .env and
-    # fill in what you need. Missing file is ignored (keyless feeds still work).
+      - "${NAUTIKOS_PORT:-3000}:3000"
+    # Optional API keys — copy .env.template to .env and fill in what you
+    # need. A missing file is ignored (keyless feeds still work).
     env_file:
       - path: .env
         required: false
@@ -23,70 +20,57 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - INTEL_URL=http://nautikos-intel:4000
     restart: unless-stopped
-    networks:
-      - default
-      - umami_default
 
-  osiris-cache:
+  nautikos-cache:
     image: nginx:alpine
-    container_name: osiris-cache
+    container_name: nautikos-cache
     ports:
       - "8080:8080"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - nginx-cache:/var/cache/nginx
     depends_on:
-      - osiris
+      - nautikos
     restart: unless-stopped
-    networks:
-      - default
 
-  osiris-intel:
+  nautikos-intel:
     build:
       context: ./intel
       dockerfile: Dockerfile
-    container_name: osiris-intel
+    container_name: nautikos-intel
     ports:
       - "4000:4000"
     restart: unless-stopped
-    networks:
-      - default
 
 volumes:
   nginx-cache:
-
-networks:
-  umami_default:
-    external: true
 
 # ── CasaOS app-store metadata (ignored by plain Docker Compose) ──
 x-casaos:
   architectures:
     - amd64
     - arm64
-  main: osiris
-  author: simplifaisoul
-  developer: simplifaisoul
+  main: nautikos
+  author: JonDScode
+  developer: JonDScode
   category: Network
   description:
     en_us: >-
-      OSIRIS is a production-grade open-source OSINT situational-awareness
-      dashboard. It aggregates real-time global intelligence across aviation,
-      maritime, CCTV networks, seismic activity, wildfires, news feeds,
-      weather, space weather, cyber threats (CVEs) and conflict zones into a
-      single GPU-accelerated MapLibre interface. Most features work with no
-      API keys.
+      NAUTIKOS is an open-source maritime intelligence platform (a fork of
+      OSIRIS): live AIS vessel tracking, chokepoint transit monitoring, port
+      congestion and country / supply-chain risk, fused with earthquakes,
+      weather, conflict events and markets on a GPU-rendered MapLibre globe.
+      Most features work with no API keys.
   tagline:
-    en_us: Real-time global OSINT intelligence dashboard
+    en_us: Real-time maritime intelligence platform
   title:
-    en_us: OSIRIS
-  icon: https://raw.githubusercontent.com/Aiacos/osiris/master/public/casaos-icon.png
-  thumbnail: https://raw.githubusercontent.com/Aiacos/osiris/master/public/og-image.png
+    en_us: NAUTIKOS
+  icon: https://raw.githubusercontent.com/JonDScode/nautikos/main/public/casaos-icon.png
+  thumbnail: https://raw.githubusercontent.com/JonDScode/nautikos/main/public/og-image.png
   screenshot_link:
-    - https://raw.githubusercontent.com/Aiacos/osiris/master/public/og-image.png
+    - https://raw.githubusercontent.com/JonDScode/nautikos/main/public/og-image.png
   scheme: http
   hostname: ""
   port_map: "3000"
@@ -98,7 +82,7 @@ x-casaos:
         en_us: "(Optional) RECON scanner backend URL, e.g. http://scanner:7700"
     - container: SCANNER_KEY
       description:
-        en_us: "(Optional) RECON scanner shared secret (must match backend OSIRIS_KEY)."
+        en_us: "(Optional) RECON scanner shared secret (must match the backend key)."
     - container: FIRMS_API_KEY
       description:
         en_us: "(Optional) NASA FIRMS API key for active-fire data."
