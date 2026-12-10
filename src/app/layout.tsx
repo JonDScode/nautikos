@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { SITE_URL } from "@/lib/site";
 
-const SITE_URL = "https://localhost:3000";
 const SITE_NAME = "NAUTIKOS";
-const SITE_TITLE = "NAUTIKOS — Maritime Intelligence Platform | Real-Time AIS Tracking, Trade Routes & Port Analytics";
-const SITE_DESCRIPTION = "The open-source Palantir alternative. Track 10,000+ aircraft, 2,000 satellites, and worldwide CCTV cameras in real-time on a 3D globe. Run Nmap scans, DNS lookups, WHOIS queries, SSL cert analysis & threat intelligence — all from your browser. 20+ live data feeds including earthquakes, wildfires, nuclear facilities, cyber threats, and global conflicts. Free & open source.";
+const SITE_TITLE = "NAUTIKOS — Maritime Intelligence Platform | Live AIS, Chokepoints & Supply-Chain Risk";
+const SITE_DESCRIPTION = "Open-source maritime intelligence on a GPU-rendered globe: live AIS vessel tracking, chokepoint transit monitoring (IMF PortWatch), port congestion, sanctions screening and country / supply-chain risk, fused with earthquakes, weather, conflict events and markets.";
+const SOCIAL_DESCRIPTION = "Live AIS vessels, chokepoint transits, port congestion and supply-chain risk on a 3D globe. Open source.";
 
 export const viewport: Viewport = {
   themeColor: "#D4AF37",
@@ -18,44 +19,20 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: SITE_TITLE,
-    template: "%s | NAUTIKOS Intelligence",
+    template: "%s | NAUTIKOS",
   },
   description: SITE_DESCRIPTION,
   keywords: [
-    // OSINT Tools - Primary focus
-    "OSINT tools", "free OSINT tools", "online OSINT toolkit", "OSINT framework",
-    "nmap online", "nmap scanner online", "free nmap scan", "port scanner online",
-    "DNS lookup tool", "WHOIS lookup", "reverse DNS", "DNS records",
-    "SSL certificate checker", "certificate transparency", "cert lookup",
-    "BGP routing lookup", "ASN lookup", "IP geolocation",
-    "threat intelligence", "threat intel lookup", "IP reputation check",
-    "network reconnaissance", "recon tools", "penetration testing tools",
-    "cybersecurity tools", "infosec tools", "security scanner",
-    "linux OSINT tools", "kali linux tools online", "OSINT browser tools",
-    
-    // Intelligence Platform
-    "OSINT", "open source intelligence", "intelligence platform", "global intelligence",
-    "geospatial intelligence", "GEOINT", "SIGINT", "real-time tracking",
-    "palantir alternative", "open source palantir", "intelligence dashboard",
-    
-    // Tracking & Data
-    "flight tracker", "aircraft tracking", "ADS-B tracker", "live flight radar",
-    "satellite tracking", "ISS tracker", "space station tracker",
-    "CCTV cameras live", "security cameras worldwide", "live cameras",
-    "earthquake monitor", "seismic activity", "USGS earthquake",
-    "wildfire tracker", "NASA FIRMS", "active fires",
-    "nuclear facilities map", "nuclear power plants",
-    "severe weather alerts", "weather radar",
-    "cyber threats dashboard", "CVE tracker",
-    "space weather", "solar storm", "GPS jamming",
-    "defense stocks", "commodities tracker",
-    
-    // Brand
-    "nautikos", "maritime intelligence", "AIS tracking",
+    "maritime intelligence", "maritime domain awareness", "AIS tracking", "live vessel tracking",
+    "ship tracker", "chokepoint monitor", "Strait of Hormuz", "Suez Canal", "Bab el-Mandeb",
+    "Panama Canal", "Strait of Malacca", "port congestion", "shipping disruption",
+    "supply chain risk", "country risk", "sanctions screening", "OFAC vessels",
+    "IMF PortWatch", "geospatial intelligence", "OSINT", "open source intelligence",
+    "nautikos",
   ],
-  authors: [{ name: "Nautikos Project", url: SITE_URL }],
-  creator: "Nautikos Project",
-  publisher: "Nautikos Project",
+  authors: [{ name: "Jonnathan Ospina", url: "https://www.jonnathanospina.com" }],
+  creator: "Jonnathan Ospina",
+  publisher: "NAUTIKOS",
   robots: {
     index: true,
     follow: true,
@@ -78,44 +55,36 @@ export const metadata: Metadata = {
       { url: "/apple-touch-icon.png", sizes: "180x180" },
     ],
     shortcut: "/favicon.ico",
-    other: [
-      {
-        rel: "apple-touch-icon-precomposed",
-        url: "/apple-touch-icon.png",
-      },
-    ],
   },
   manifest: "/site.webmanifest",
   alternates: {
-    canonical: SITE_URL,
+    canonical: "/",
   },
   openGraph: {
-    title: "NAUTIKOS — The Open-Source Palantir Alternative | Live Flights, CCTV, Satellites & OSINT Tools",
-    description: "Track 10K+ aircraft, 2K satellites & worldwide CCTV on a 3D globe. Run Nmap, DNS, WHOIS & threat intel scans from your browser. 20+ live intelligence feeds. Free. Open source.",
+    title: "NAUTIKOS — Maritime Intelligence Platform",
+    description: SOCIAL_DESCRIPTION,
     type: "website",
     siteName: SITE_NAME,
     locale: "en_US",
-    url: SITE_URL,
+    url: "/",
     images: [
       {
-        url: `${SITE_URL}/og-image.png`,
+        url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "NAUTIKOS — Open Source Intelligence Platform with Live Tracking & OSINT Tools",
+        alt: "NAUTIKOS — Maritime Intelligence Platform",
         type: "image/png",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "🛰️ NAUTIKOS — Open Source Palantir Alternative | Live Tracking + OSINT Tools",
-    description: "Track 10K+ flights, satellites & CCTV worldwide. Run Nmap, DNS, WHOIS scans from your browser. 20+ live intel feeds. Free & open source.",
-    creator: "@simplifaisoul",
-    site: "@simplifaisoul",
-    images: [`${SITE_URL}/og-image.png`],
+    title: "NAUTIKOS — Maritime Intelligence Platform",
+    description: SOCIAL_DESCRIPTION,
+    images: ["/og-image.png"],
   },
   category: "technology",
-  classification: "Intelligence & Security",
+  classification: "Maritime Intelligence",
   other: {
     "apple-mobile-web-app-capable": "yes",
     "apple-mobile-web-app-status-bar-style": "black-translucent",
@@ -130,46 +99,31 @@ export const metadata: Metadata = {
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  name: "NAUTIKOS — OSINT Toolkit & Intelligence Platform",
-  alternateName: ["NAUTIKOS", "Nautikos Maritime", "Nautikos Intelligence"],
+  name: "NAUTIKOS — Maritime Intelligence Platform",
   url: SITE_URL,
   description: SITE_DESCRIPTION,
-  applicationCategory: "SecurityApplication",
+  applicationCategory: "BusinessApplication",
   operatingSystem: "Web",
-  browserRequirements: "Requires a modern web browser",
+  browserRequirements: "Requires a modern web browser with WebGL",
   offers: {
     "@type": "Offer",
     price: "0",
     priceCurrency: "USD",
-    availability: "https://schema.org/InStock",
   },
   featureList: [
-    "Nmap port scanning from the browser — no install required",
-    "DNS record lookup (A, AAAA, MX, NS, TXT, CNAME)",
-    "WHOIS domain registration lookup",
-    "SSL/TLS certificate transparency search",
-    "BGP routing & ASN lookup",
-    "IP geolocation & threat intelligence",
-    "Real-time flight tracking (10,000+ aircraft via ADS-B)",
-    "Satellite tracking (2,000+ objects including ISS)",
-    "Worldwide CCTV camera monitoring (1,400+ feeds)",
-    "Earthquake monitoring (USGS live feed)",
-    "Wildfire detection (NASA FIRMS satellite data)",
-    "Nuclear facility mapping (worldwide)",
-    "Severe weather alerts & tracking",
-    "Cyber threat & CVE intelligence",
-    "Space weather & solar storm monitoring",
-    "GPS jamming detection",
-    "Defense & commodity market tracking",
-    "SIGINT news aggregation feed",
-    "Interactive 3D globe with day/night cycle",
-    "Region intelligence dossier reports",
+    "Live AIS vessel tracking (aisstream.io)",
+    "Chokepoint transit monitoring vs. 1-year baseline (IMF PortWatch)",
+    "Port congestion estimate from live AIS",
+    "Composite country risk and supply-chain exposure",
+    "OFAC / OpenSanctions screening",
+    "Earthquakes, wildfires, severe weather and conflict events",
+    "AI analyst briefings (Gemini)",
   ],
   screenshot: `${SITE_URL}/og-image.png`,
   author: {
-    "@type": "Organization",
-    name: "Nautikos Project",
-    url: SITE_URL,
+    "@type": "Person",
+    name: "Jonnathan Ospina",
+    url: "https://www.jonnathanospina.com",
   },
 };
 
@@ -189,7 +143,6 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
         <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <link rel="canonical" href={SITE_URL} />
         
         {/* JSON-LD Structured Data */}
         <script
@@ -199,7 +152,7 @@ export default function RootLayout({
 
       </head>
       <body className="antialiased">
-        <ErrorBoundary name="OSIRIS Core">
+        <ErrorBoundary name="NAUTIKOS Core">
           {children}
         </ErrorBoundary>
       </body>

@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 const INTEL_URL = process.env.INTEL_URL || (
   process.env.NODE_ENV === 'production'
-    ? 'http://osiris-intel:4000'
+    ? 'http://nautikos-intel:4000'
     : 'http://localhost:4000'
 );
 

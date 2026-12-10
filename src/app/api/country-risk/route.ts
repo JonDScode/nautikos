@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { countryCodeFromPlace } from '@/lib/countries';
 
 // Country Intelligence Index — composite risk from earthquakes, conflicts, instability
 // Inspired by WorldMonitor's 12-signal risk scoring
@@ -24,6 +25,8 @@ const RISK_FACTORS: Record<string, { base: number; tags: string[] }> = {
   LY: { base: 72, tags: ['divided_government', 'militia_control'] },
   ET: { base: 62, tags: ['ethnic_tensions', 'regional_conflicts'] },
 };
+
+const MAX_QUAKE_BOOST = 15;
 
 // Major stock exchange status
 const EXCHANGES = [
@@ -63,32 +66,40 @@ export async function GET() {
       name: ex.name, country: ex.country, open: isExchangeOpen(ex),
     }));
 
-    // Enrich risk with live earthquake proximity
-    const quakeRisks: Record<string, number> = {};
+    // Enrich risk with live seismic activity. USGS place strings end with
+    // the country ("45 km SSW of Bam, Iran"), so match on that last segment
+    // by name; matching ISO codes as substrings ("ir", "cn") hit unrelated
+    // places.
+    const quakeBoost: Record<string, number> = {};
     try {
-      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson', {  });
+      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson', {
+        signal: AbortSignal.timeout(8000),
+      });
       if (res.ok) {
         const data = await res.json();
-        // Count significant quakes per rough region
         for (const f of data.features || []) {
-          const place = f.properties?.place || '';
-          const mag = f.properties?.mag || 0;
-          // Extract country-ish context from place name
-          for (const [code, _] of Object.entries(RISK_FACTORS)) {
-            if (place.toLowerCase().includes(code.toLowerCase())) {
-              quakeRisks[code] = (quakeRisks[code] || 0) + mag;
-            }
-          }
+          const place: string = f.properties?.place || '';
+          const mag: number = f.properties?.mag || 0;
+          const code = countryCodeFromPlace(place);
+          if (!code || !RISK_FACTORS[code]) continue;
+          // Each M4.5+ event adds (M − 4) points, capped below.
+          quakeBoost[code] = (quakeBoost[code] || 0) + Math.max(0, mag - 4);
         }
       }
-    } catch (e) { console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e); }
+    } catch (e) { console.warn('[NAUTIKOS] country-risk: USGS unavailable:', e instanceof Error ? e.message : e); }
 
-    const countries = Object.entries(RISK_FACTORS).map(([code, data]) => ({
-      code,
-      risk_score: Math.min(100, data.base + (quakeRisks[code] || 0)),
-      risk_level: data.base >= 80 ? 'CRITICAL' : data.base >= 60 ? 'HIGH' : data.base >= 40 ? 'ELEVATED' : 'LOW',
-      tags: data.tags,
-    })).sort((a, b) => b.risk_score - a.risk_score);
+    const countries = Object.entries(RISK_FACTORS).map(([code, data]) => {
+      const boost = Math.min(MAX_QUAKE_BOOST, Math.round((quakeBoost[code] || 0) * 10) / 10);
+      const score = Math.min(100, Math.round(data.base + boost));
+      return {
+        code,
+        risk_score: score,
+        risk_level: score >= 80 ? 'CRITICAL' : score >= 60 ? 'HIGH' : score >= 40 ? 'ELEVATED' : 'LOW',
+        base_score: data.base,
+        seismic_boost: boost,
+        tags: data.tags,
+      };
+    }).sort((a, b) => b.risk_score - a.risk_score);
 
     return NextResponse.json({
       countries,

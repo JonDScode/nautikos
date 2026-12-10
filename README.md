@@ -24,19 +24,26 @@ donde ocurre el 80% del comercio mundial: **el mar**. Sobre un dashboard que ya
 agrega vuelos en vivo, sismos, sanciones OFAC, eventos geopolíticos (GDELT) y
 análisis con IA, NAUTIKOS construye la capa marítima:
 
-- **Puertos y chokepoints** — 39 puertos globales y 10 cuellos de botella
-  (Hormuz, Suez, Malaca…) con contexto de riesgo.
-- **Riesgo país compuesto** — scoring que cruza base estática con señales en vivo
-  (actividad sísmica, eventos GDELT, estado de bolsas).
+- **Chokepoints con tránsitos reales** — 28 cuellos de botella (Hormuz, Suez,
+  Bab el-Mandeb, Malaca…) con tránsitos diarios de [IMF PortWatch](https://portwatch.imf.org):
+  media de 7 días vs. el año previo y vs. 2023 (pre-crisis del Mar Rojo). Una
+  caída fuerte eleva el riesgo sobre la línea base geopolítica.
+- **AIS en vivo** — buques vía [aisstream.io](https://aisstream.io) con tipo,
+  estado de navegación, destino, IMO, calado y eslora; congestión de puertos a
+  partir de buques fondeados vs. atracados.
+- **Riesgo país compuesto** — base estática + actividad sísmica en vivo (USGS).
 - **Riesgo de cadena de suministro** — intersección geográfica entre amenazas
-  activas y ubicaciones de proveedores Tier 1/2.
+  activas (sismos, incendios, eventos GDELT) y proveedores Tier 1/2, y alertas
+  de mercados cuando un chokepoint clave se interrumpe.
 
-### Roadmap marítimo (en desarrollo)
+### Roadmap marítimo
 
-- [ ] AIS en vivo vía WebSocket ([aisstream.io](https://aisstream.io)) reemplazando datos estáticos
-- [ ] Heatmap de densidad de tráfico y panel de detalle de buque (MMSI, flag, destino, calado)
-- [ ] Capa de rutas comerciales origen-destino · análisis de chokepoints en tiempo real
-- [ ] Integración UN Comtrade · cross-check de sanciones a buques (OFAC SDN + IMO)
+- [x] AIS en vivo vía WebSocket (aisstream.io) con reconexión y backoff
+- [x] Chokepoints con tránsitos reales (IMF PortWatch) en vez de heurísticas
+- [ ] Detección de comportamiento: apagados de AIS, merodeo y posibles transbordos STS
+- [ ] Cross-check de sanciones a buques (OFAC SDN por IMO/nombre) en el detalle de buque
+- [ ] Heatmap de densidad de tráfico y bandera por MMSI (MID)
+- [ ] Integración UN Comtrade · eventos de Global Fishing Watch (opcional)
 
 ## Stack
 
@@ -45,14 +52,18 @@ análisis con IA, NAUTIKOS construye la capa marítima:
 | Framework | Next.js 16 (App Router) · React 19 · TypeScript 5 |
 | Mapa | MapLibre GL JS — render WebGL/GPU, 60fps con miles de entidades |
 | Datos | ~60 API routes contra fuentes abiertas keyless (OpenSky, USGS, NASA, NOAA, OpenSanctions, GDELT…) |
-| IA | Gemini con rotación de claves round-robin |
+| IA | Gemini (`@google/genai`, alias `gemini-flash-latest`) con rotación de claves |
 | Infra | Docker Compose (web + caché nginx + ontology engine Express) |
+
+Requiere **Node.js 20.9+** (ver `.nvmrc`). Todas las keys son opcionales;
+copia [.env.template](.env.template) a `.env.local` para activar AIS en vivo
+(`AIS_API_KEY`) o el AI Analyst (`GEMINI_API_KEY_1`).
 
 ```bash
 npm install
 npm run dev        # http://localhost:3000
-# o con Docker:
-docker compose up -d
+# o con Docker (ver DOCKER.md):
+docker compose up -d --build
 ```
 
 ## Built on OSIRIS 🙏

@@ -18,7 +18,8 @@ export async function GET(request: NextRequest) {
     const response = await fetch(targetUrl.toString(), {
       headers: {
         'Accept': '*/*',
-        'User-Agent': 'Osiris-Tile-Proxy/1.0',
+        // CARTO answers 403 to user agents containing "Proxy".
+        'User-Agent': 'NAUTIKOS/1.0 (+https://github.com/JonDScode/nautikos)',
       },
       // Using Next.js fetch cache options to heavily cache tiles locally
       next: {
