@@ -31,6 +31,11 @@ análisis con IA, NAUTIKOS construye la capa marítima:
 - **AIS en vivo** — buques vía [aisstream.io](https://aisstream.io) con tipo,
   estado de navegación, destino, IMO, calado y eslora; congestión de puertos a
   partir de buques fondeados vs. atracados.
+- **Comportamiento de buques** — heurísticas sobre AIS terrestre: apagones de
+  AIS donde otros buques sí se reciben, merodeo lejos de puertos y posibles
+  transbordos STS entre petroleros. Son pistas para revisar, no evidencia.
+- **Sanciones** — cruce exacto por IMO/MMSI con la lista OFAC SDN
+  (OpenSanctions); los buques sancionados se marcan con un anillo rojo.
 - **Riesgo país compuesto** — base estática + actividad sísmica en vivo (USGS).
 - **Riesgo de cadena de suministro** — intersección geográfica entre amenazas
   activas (sismos, incendios, eventos GDELT) y proveedores Tier 1/2, y alertas
@@ -40,9 +45,10 @@ análisis con IA, NAUTIKOS construye la capa marítima:
 
 - [x] AIS en vivo vía WebSocket (aisstream.io) con reconexión y backoff
 - [x] Chokepoints con tránsitos reales (IMF PortWatch) en vez de heurísticas
-- [ ] Detección de comportamiento: apagados de AIS, merodeo y posibles transbordos STS
-- [ ] Cross-check de sanciones a buques (OFAC SDN por IMO/nombre) en el detalle de buque
-- [ ] Heatmap de densidad de tráfico y bandera por MMSI (MID)
+- [x] Detección de comportamiento: apagones de AIS (con control de cobertura), merodeo y posibles transbordos STS
+- [x] Cruce exacto con sanciones OFAC SDN por IMO/MMSI y anillo rojo en el mapa
+- [x] Heatmap de densidad de tráfico
+- [ ] Bandera por MMSI (MID) · panel lateral con la lista de eventos
 - [ ] Integración UN Comtrade · eventos de Global Fishing Watch (opcional)
 
 ## Stack
@@ -62,6 +68,7 @@ copia [.env.template](.env.template) a `.env.local` para activar AIS en vivo
 ```bash
 npm install
 npm run dev        # http://localhost:3000
+npm test           # vitest
 # o con Docker (ver DOCKER.md):
 docker compose up -d --build
 ```

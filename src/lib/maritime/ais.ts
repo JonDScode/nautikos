@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import { distanceKm } from './geo';
 
 /**
  * Live AIS ingestion from aisstream.io (free key: https://aisstream.io).
@@ -37,6 +38,16 @@ export interface Vessel {
   /** Length overall, metres (AIS dimensions A+B). */
   length?: number;
   updatedAt: number;
+  /** Recent positions, oldest first (server-side only; see appendTrackPoint). */
+  track?: TrackPoint[];
+}
+
+export interface TrackPoint {
+  t: number;
+  lat: number;
+  lng: number;
+  /** Speed over ground, knots. */
+  sog?: number;
 }
 
 export interface AisStatus {
@@ -47,7 +58,14 @@ export interface AisStatus {
 }
 
 const MAX_VESSELS = 20_000;
-const STALE_MS = 15 * 60 * 1000;
+/** A vessel counts as "live" while its last fix is younger than this. */
+export const ACTIVE_MS = 15 * 60 * 1000;
+/** Vessels stay in memory this long after their last fix (AIS-gap detection). */
+export const RETAIN_MS = 6 * 60 * 60 * 1000;
+const TRACK_SAMPLE_MS = 3 * 60 * 1000;
+const TRACK_SAMPLE_KM = 1;
+const TRACK_WINDOW_MS = 3 * 60 * 60 * 1000;
+const TRACK_MAX_POINTS = 80;
 const MIN_BACKOFF_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
@@ -95,7 +113,7 @@ const isValidLng = (v: unknown): v is number => typeof v === 'number' && v >= -1
 const cleanText = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   // AIS pads text fields with '@' and spaces.
-  const s = v.replace(/@+$/g, '').trim();
+  const s = v.replace(/[@\s]+$/, '').trim();
   return s || undefined;
 };
 
@@ -124,6 +142,7 @@ export function applyAisMessage(existing: Vessel | undefined, msg: any, now = Da
     v.heading = typeof r.TrueHeading === 'number' && r.TrueHeading < 360 ? r.TrueHeading : v.course; // 511 = n/a
     v.navStatus = typeof r.NavigationalStatus === 'number' ? r.NavigationalStatus : undefined;
     v.updatedAt = now;
+    v.track = appendTrackPoint(existing?.track, { t: now, lat: v.lat, lng: v.lng, sog: v.speed });
   } else if (msg.MessageType === 'ShipStaticData' && msg.Message?.ShipStaticData) {
     const s = msg.Message.ShipStaticData;
     v.name = cleanText(s.Name) ?? v.name;
@@ -141,6 +160,23 @@ export function applyAisMessage(existing: Vessel | undefined, msg: any, now = Da
     return existing ?? null;
   }
   return v;
+}
+
+/**
+ * Adds a point to a vessel track, sampling at most every 3 min (or after a
+ * 1 km move) and keeping the last 3 h. Returns a new array. Exported for tests.
+ */
+export function appendTrackPoint(track: TrackPoint[] | undefined, p: TrackPoint): TrackPoint[] {
+  const prev = track ?? [];
+  const last = prev[prev.length - 1];
+  if (last) {
+    const moved = distanceKm(last.lat, last.lng, p.lat, p.lng);
+    if (p.t - last.t < TRACK_SAMPLE_MS && moved < TRACK_SAMPLE_KM) return prev;
+  }
+  const cutoff = p.t - TRACK_WINDOW_MS;
+  const next = prev.filter((q) => q.t >= cutoff);
+  next.push(p);
+  return next.length > TRACK_MAX_POINTS ? next.slice(next.length - TRACK_MAX_POINTS) : next;
 }
 
 function boundingBoxes(): number[][][] {
@@ -238,18 +274,26 @@ export function ensureAisStream(): void {
   connect();
 }
 
-/** Current vessels with a position updated within the last 15 minutes. */
-export function getVessels(now = Date.now()): Vessel[] {
+/**
+ * Every vessel still in memory (last fix within 6 h), including ones that
+ * have gone silent. Use getVessels() for the live picture.
+ */
+export function getAllVessels(now = Date.now()): Vessel[] {
   ensureAisStream();
   const out: Vessel[] = [];
   for (const [mmsi, v] of state.vessels) {
-    if (now - v.updatedAt > STALE_MS) {
+    if (now - v.updatedAt > RETAIN_MS) {
       state.vessels.delete(mmsi);
       continue;
     }
     out.push(v);
   }
   return out;
+}
+
+/** Vessels whose last fix is younger than 15 minutes. */
+export function getVessels(now = Date.now()): Vessel[] {
+  return getAllVessels(now).filter((v) => now - v.updatedAt <= ACTIVE_MS);
 }
 
 export function getAisStatus(): AisStatus {

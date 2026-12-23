@@ -1,31 +1,32 @@
 # ESTADO — nautikos
 
-> Actualizado el 2026-12-11, al preparar el traslado al ordenador nuevo.
+> Actualizado el 2026-12-23 (Fase 3 del roadmap marítimo).
 
 ## Qué es
 NAUTIKOS: plataforma de inteligencia geoespacial en tiempo real con especialización marítima. Fork de OSIRIS (remoto upstream: simplifaisoul/osiris). Next.js.
 
 ## Cómo arrancarlo
+Requiere Node.js 20.9+ (`.nvmrc` pide 22; el Node del sistema es 18 y no sirve para Next 16).
+
 ```bash
 npm install
 npm run dev        # http://localhost:3000
+npm test           # vitest (29 tests)
 # o: docker compose up -d --build
 ```
 
 ## Dónde quedó
-Rama activa feat/nucleo-maritimo-portwatch (9-dic): núcleo marítimo con IMF PortWatch, hardening de seguridad y limpieza del upstream. Subida a GitHub.
+Dos PRs apilados en GitHub, ninguno fusionado:
 
-Rama actual: `feat/nucleo-maritimo-portwatch` · Remoto: `https://github.com/JonDScode/nautikos.git`
+1. [JonDScode/nautikos#1](https://github.com/JonDScode/nautikos/pull/1) — `feat/nucleo-maritimo-portwatch` → `main`: núcleo marítimo con IMF PortWatch, hardening de seguridad y limpieza del upstream.
+2. `feat/comportamiento-buques` → `feat/nucleo-maritimo-portwatch`: detección de comportamiento (apagones AIS, merodeo, posibles STS), cruce OFAC por IMO/MMSI, heatmap, vitest y arreglo de los enlaces `?lat=&lon=`.
 
-Últimos commits:
-- 2026-12-09 feat: núcleo marítimo con IMF PortWatch, hardening de seguridad y limpieza del upstream
-- 2026-07-30 docs: README propio de NAUTIKOS con credito a OSIRIS y roadmap maritimo
-- 2026-07-30 feat: completa rebrand NAUTIKOS en metadatos SEO y JSON-LD
-- 2026-06-15 chore: untrack tooling local del operador (.agent/, CLAUDE.md, DO_NOT_PUSH.md)
-- 2026-06-15 feat: rebrand osiris -> nautikos, configure remotes and maritime focus
+Fusionar primero el 1 y luego el 2 (GitHub cambia la base del 2 a `main` al fusionar el 1).
 
 ## Pendiente
-Integrar la rama feat/nucleo-maritimo-portwatch en main.
+- Probar con una `AIS_API_KEY` real: buques en vivo, congestión y eventos solo se han probado con tests y datos de prueba en el navegador.
+- Fase 4: bajar los ~338 errores de lint, CI en GitHub Actions, sacar `intel/node_modules` del repo, borrar endpoints muertos (`/api/balloons`, `/api/radiation`, `/api/osint/crypto`).
+- Roadmap: bandera por MMSI (MID), panel con la lista de eventos, UN Comtrade / Global Fishing Watch.
 
 ## Al moverlo a otro ordenador
 - Dependencias no copiadas (node_modules, .venv…): reinstalarlas con el comando de arriba.
