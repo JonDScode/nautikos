@@ -59,6 +59,17 @@ function EntityGraphPanel({ entity, onClose }: Props) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const graphRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [graphSize, setGraphSize] = useState({ width: 480, height: 400 });
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setGraphSize({ width: Math.round(width), height: Math.round(height) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const mergeGraph = useCallback((existing: GraphData, incoming: GraphData): GraphData => {
     const nodeMap = new Map<string, EntityNode>();
@@ -104,6 +115,8 @@ function EntityGraphPanel({ entity, onClose }: Props) {
       id: `${entity.type}:${entity.id}`, label: entity.label || entity.id,
       type: entity.type as EntityNode['type'], properties: entity.properties,
     };
+    // Start a fresh graph when the inspected entity changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setGraphData({ nodes: [root], links: [] });
     setExpandedIds(new Set());
     setSelectedNode(root);
@@ -279,8 +292,8 @@ function EntityGraphPanel({ entity, onClose }: Props) {
               ref={graphRef} graphData={graphData} nodeId="id"
               nodeCanvasObject={paintNode} linkCanvasObject={paintLink}
               onNodeClick={handleNodeClick} backgroundColor="rgba(0,0,0,0)"
-              width={containerRef.current?.clientWidth || 480}
-              height={containerRef.current?.clientHeight || 400}
+              width={graphSize.width}
+              height={graphSize.height}
               d3AlphaDecay={0.05} d3VelocityDecay={0.4} cooldownTicks={100}
               linkDirectionalParticles={1} linkDirectionalParticleWidth={1.5}
               linkDirectionalParticleSpeed={0.003}

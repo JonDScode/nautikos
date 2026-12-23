@@ -203,6 +203,8 @@ export default function AiAnalyst({ data }: AiAnalystProps) {
   useEffect(() => {
     const saved = localStorage.getItem('osiris-gemini-key');
     if (saved) {
+      // localStorage is client-only; reading it in render would break hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setApiKeyInput(saved);
       setKeySaved(true);
     }
