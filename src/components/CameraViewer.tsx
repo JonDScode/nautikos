@@ -27,6 +27,9 @@ export default function CameraViewer({ camera, onClose, onLocate }: CameraViewer
 
   useEffect(() => {
     if (!camera) return;
+    // Reset viewer state when the selected camera changes (the HLS instance
+    // below is torn down and recreated in the same effect).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError(false);
     setImageUrl(null);

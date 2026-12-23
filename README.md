@@ -61,6 +61,8 @@ análisis con IA, NAUTIKOS construye la capa marítima:
 | IA | Gemini (`@google/genai`, alias `gemini-flash-latest`) con rotación de claves |
 | Infra | Docker Compose (web + caché nginx + ontology engine Express) |
 
+[![CI](https://github.com/JonDScode/nautikos/actions/workflows/ci.yml/badge.svg)](https://github.com/JonDScode/nautikos/actions/workflows/ci.yml)
+
 Requiere **Node.js 20.9+** (ver `.nvmrc`). Todas las keys son opcionales;
 copia [.env.template](.env.template) a `.env.local` para activar AIS en vivo
 (`AIS_API_KEY`) o el AI Analyst (`GEMINI_API_KEY_1`).
@@ -69,6 +71,8 @@ copia [.env.template](.env.template) a `.env.local` para activar AIS en vivo
 npm install
 npm run dev        # http://localhost:3000
 npm test           # vitest
+npm run lint       # ESLint (0 errores; CI falla con errores)
+npm run typecheck  # tsc --noEmit
 # o con Docker (ver DOCKER.md):
 docker compose up -d --build
 ```

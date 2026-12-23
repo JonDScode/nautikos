@@ -43,14 +43,14 @@ function useIsMobile() {
 }
 const UptimeClock = () => {
   const [uptime, setUptime] = useState('00:00:00');
-  const startTime = useRef(Date.now());
+  const [startTime] = useState(() => Date.now());
   useEffect(() => {
     const iv = setInterval(() => {
-      const e = Math.floor((Date.now() - startTime.current) / 1000);
+      const e = Math.floor((Date.now() - startTime) / 1000);
       setUptime(`${String(Math.floor(e/3600)).padStart(2,'0')}:${String(Math.floor((e%3600)/60)).padStart(2,'0')}:${String(e%60).padStart(2,'0')}`);
     }, 1000);
     return () => clearInterval(iv);
-  }, []);
+  }, [startTime]);
   return <span className="hidden lg:inline">UPTIME: <span className="text-[var(--gold-primary)]">{uptime}</span></span>;
 };
 
@@ -83,9 +83,9 @@ function getYouTubeWatchUrl(url: string): string {
 }
 
 export default function Dashboard() {
-  const dataRef = useRef<any>({});
-  const [dataVersion, setDataVersion] = useState(0);
-  const data = dataRef.current;
+  // Feed data from every /api endpoint, merged by key. SDK mesh entities are
+  // derived from it below (sdkEntities) and merged in as `data`.
+  const [feeds, setFeeds] = useState<any>({});
 
   const [backendStatus, setBackendStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
   const [mapView, setMapView] = useState({ zoom: 2.5, latitude: 20, longitude: 0 });
@@ -115,7 +115,6 @@ export default function Dashboard() {
   const [demoMode, setDemoMode] = useState(false);
 
   const isMobile = useIsMobile();
-  const startTime = useRef(Date.now());
   const geocodeCache = useRef<Map<string, string>>(new Map());
   const geocodeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastGeocodedPos = useRef<{ lat: number; lng: number } | null>(null);
@@ -128,14 +127,12 @@ export default function Dashboard() {
     military: false,
     maritime: true,
     satellites: false,
-    balloons: false,
     cctv: true,
     live_news: true,
     news_intel: true,
     earthquakes: true,
     fires: false,
     weather: false,
-    radiation: false,
     infrastructure: false,
     global_incidents: true,
     war_alerts: false,
@@ -166,6 +163,8 @@ export default function Dashboard() {
     const lon = parseFloat(p.get('lon') || '');
     const zoom = parseFloat(p.get('zoom') || '');
     if (!isNaN(lat) && !isNaN(lon)) {
+      // Reads window.location once after hydration (not available during SSR).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFlyToLocation({ lat, lng: lon, ts: Date.now() });
       if (!isNaN(zoom)) setMapView(v => ({ ...v, zoom }));
     }
@@ -304,8 +303,7 @@ export default function Dashboard() {
       if (res.ok) {
         const json = await res.json();
         const d = transform ? transform(json) : json;
-        dataRef.current = { ...dataRef.current, ...d };
-        setDataVersion(v => v + 1);
+        setFeeds((prev: any) => ({ ...prev, ...d }));
         setBackendStatus('connected');
       }
     } catch (e) {
@@ -317,6 +315,8 @@ export default function Dashboard() {
   // ── PROGRESSIVE DATA LOADING (request-optimized) ──
   useEffect(() => {
     // Priority 1: Core feeds (always needed for panels)
+    // fetchEndpoint is async: it only sets state after its fetch resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchEndpoint('/api/earthquakes');
     fetchEndpoint('/api/news');
     const marketTimer = setTimeout(() => fetchEndpoint('/api/markets', d => ({ markets: d })), 800);
@@ -373,16 +373,6 @@ export default function Dashboard() {
       fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships, maritime_ais: d.ais, maritime_transits_as_of: d.transits_as_of, maritime_events: d.events }));
       layerFetchedRef.current.add('maritime');
     }
-    // Balloons
-    if (activeLayers.balloons && !layerFetchedRef.current.has('balloons')) {
-      fetchEndpoint('/api/balloons', d => ({ balloons: d.balloons }));
-      layerFetchedRef.current.add('balloons');
-    }
-    // Radiation
-    if (activeLayers.radiation && !layerFetchedRef.current.has('radiation')) {
-      fetchEndpoint('/api/radiation', d => ({ radiation: d.stations }));
-      layerFetchedRef.current.add('radiation');
-    }
     // Live News
     if (activeLayers.live_news && !layerFetchedRef.current.has('live_news')) {
       fetchEndpoint('/api/live-news', d => ({ live_feeds: d.feeds }));
@@ -412,8 +402,7 @@ export default function Dashboard() {
       const res = await fetch(`/data/submarine-cables.json?v=${ts}`);
           if (res.ok) {
              const cablesData = await res.json();
-             dataRef.current = { ...dataRef.current, submarine_cables: cablesData.features };
-             setDataVersion(v => v + 1);
+             setFeeds((prev: any) => ({ ...prev, submarine_cables: cablesData.features }));
           }
         } catch (e) { console.warn('Cables fetch failed'); }
       })();
@@ -432,7 +421,7 @@ export default function Dashboard() {
     }
 
 
-  }, [activeLayers]);
+  }, [activeLayers, fetchEndpoint]);
 
   // ── LAYER-AWARE POLLING — only poll data for active layers ──
   useEffect(() => {
@@ -441,12 +430,6 @@ export default function Dashboard() {
       intervals.push(setInterval(() => fetchEndpoint('/api/flights'), 300000)); // 5 min (was 2 min)
     }
 
-    if (activeLayers.balloons) {
-      intervals.push(setInterval(() => fetchEndpoint('/api/balloons', d => ({ balloons: d.balloons })), 300000)); // 5m
-    }
-    if (activeLayers.radiation) {
-      intervals.push(setInterval(() => fetchEndpoint('/api/radiation', d => ({ radiation: d.stations })), 300000)); // 5m
-    }
     if (activeLayers.maritime) {
       intervals.push(setInterval(() => fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships, maritime_ais: d.ais, maritime_transits_as_of: d.transits_as_of, maritime_events: d.events })), 20000)); // 20s
     }
@@ -461,12 +444,10 @@ export default function Dashboard() {
   // Produces node coordinates for the SDK network mesh visualization.
   // Does NOT duplicate existing layer visuals — SDK layer is LINES ONLY.
   // Cameras are excluded — they have their own dedicated layer.
-  useEffect(() => {
+  const sdkEntities = useMemo(() => {
     const anyActive = activeLayers.sdk_sea || activeLayers.sdk_air || activeLayers.sdk_naval;
-    if (!anyActive) {
-      dataRef.current = { ...dataRef.current, sdk_entities: [] };
-      return;
-    }
+    if (!anyActive) return [];
+    const data = feeds;
 
     const sdkEntities: any[] = [];
 
@@ -533,8 +514,10 @@ export default function Dashboard() {
       }
     }
 
-    dataRef.current = { ...dataRef.current, sdk_entities: sdkEntities };
-  }, [dataVersion, activeLayers.sdk_sea, activeLayers.sdk_air, activeLayers.sdk_naval]);
+    return sdkEntities;
+  }, [feeds, activeLayers.sdk_sea, activeLayers.sdk_air, activeLayers.sdk_naval]);
+
+  const data = useMemo(() => ({ ...feeds, sdk_entities: sdkEntities }), [feeds, sdkEntities]);
 
   const totalFlights = useMemo(() => (
     (data.commercial_flights?.length||0)+(data.private_flights?.length||0)+(data.private_jets?.length||0)+(data.military_flights?.length||0)
