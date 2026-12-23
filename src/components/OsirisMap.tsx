@@ -17,6 +17,8 @@ const NAV_STATUS: Record<number, string> = {
   0: 'Under way', 1: 'At anchor', 2: 'Not under command', 3: 'Restricted manoeuvrability',
   4: 'Constrained by draught', 5: 'Moored', 6: 'Aground', 7: 'Fishing', 8: 'Under way (sail)',
 };
+const EVENT_COLORS: Record<string, string> = { AIS_GAP: '#E040FB', LOITERING: '#FFD740', STS_CANDIDATE: '#FF5252' };
+const EVENT_LABELS: Record<string, string> = { AIS_GAP: 'AIS GAP', LOITERING: 'LOITERING', STS_CANDIDATE: 'POSSIBLE STS TRANSFER' };
 const RISK_COLORS: Record<string, string> = { CRITICAL: '#FF1744', HIGH: '#FF9500', ELEVATED: '#FFD700', MODERATE: '#4FC3F7', LOW: '#00E676' };
 
 interface NautikosMapProps {
@@ -25,7 +27,7 @@ interface NautikosMapProps {
   onEntityClick?: (entity: any) => void;
   onMouseCoords?: (coords: { lat: number; lng: number }) => void;
   onRightClick?: (coords: { lat: number; lng: number }) => void;
-  onViewStateChange?: (vs: { zoom: number; latitude: number }) => void;
+  onViewStateChange?: (vs: { zoom: number; latitude: number; longitude: number }) => void;
   flyToLocation?: { lat: number; lng: number; ts: number } | null;
   projection?: 'mercator' | 'globe';
   mapStyle?: string;
@@ -152,7 +154,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-      center: [25.48, 42.70], zoom: 6.5, minZoom: 1.5, maxZoom: 18,
+      center: [0, 20], zoom: 2.5, minZoom: 1.5, maxZoom: 18,
       attributionControl: false,
       maxPitch: 85,
       transformRequest: (url: string) => {
@@ -181,7 +183,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
       createDot(map, 'dot-cctv', '#39FF14', 10);
 
       // Sources
-      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','gps-jamming','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','live-news','sigint-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'ioda-outages', 'malware-nodes', 'network-mesh'];
+      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','gps-jamming','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','maritime-events','live-news','sigint-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'ioda-outages', 'malware-nodes', 'network-mesh'];
       sources.forEach(s => map.addSource(s, { type: 'geojson', data: EMPTY_FC }));
 
       // Warning icon generator (parameterized — eliminates 3x copy-paste)
@@ -563,16 +565,48 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
         'line-opacity': ['interpolate',['linear'],['zoom'], 1, 0.3, 5, 0.45, 10, 0.7],
       }});
 
+      // Maritime traffic density (fades out as individual ships fade in)
+      map.addLayer({ id: 'ship-heat', type: 'heatmap', source: 'maritime-ships', maxzoom: 7, paint: {
+        'heatmap-radius': ['interpolate',['linear'],['zoom'], 1,6, 6,18],
+        'heatmap-intensity': ['interpolate',['linear'],['zoom'], 1,0.6, 6,1.5],
+        'heatmap-color': ['interpolate',['linear'],['heatmap-density'],
+          0,'rgba(0,188,212,0)', 0.2,'rgba(0,188,212,0.35)', 0.5,'rgba(0,229,255,0.6)', 0.8,'rgba(255,215,64,0.8)', 1,'rgba(255,82,82,0.9)'],
+        'heatmap-opacity': ['interpolate',['linear'],['zoom'], 4,0.8, 7,0],
+      }});
+
       // Maritime Ships (moving entities)
       map.addLayer({ id: 'ship-dots', type: 'circle', source: 'maritime-ships', paint: {
         'circle-radius': ['interpolate',['linear'],['zoom'], 1,2, 5,4, 10,6],
         'circle-color': shipColorExpr,
-        'circle-opacity': 0.8,
+        'circle-opacity': ['interpolate',['linear'],['zoom'], 3,0.25, 5,0.85],
       }});
       map.addLayer({ id: 'ship-label', type: 'symbol', source: 'maritime-ships', minzoom: 5, layout: {
         'text-field': ['get','name'], 'text-size': 9, 'text-font': ['Open Sans Regular'],
         'text-offset': [0, 1.2], 'text-allow-overlap': false,
       }, paint: { 'text-color': shipColorExpr, 'text-halo-color': '#000', 'text-halo-width': 1 }});
+
+      // OFAC-sanctioned vessels (exact IMO/MMSI match) — red ring
+      map.addLayer({ id: 'ship-sanction-ring', type: 'circle', source: 'maritime-ships', filter: ['==', ['get','sanctioned'], true], paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 1,6, 5,9, 10,13],
+        'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 2, 'circle-stroke-color': '#FF1744',
+      }});
+
+      // Behaviour events (AIS gaps, loitering, possible STS transfers)
+      map.addLayer({ id: 'event-glow', type: 'circle', source: 'maritime-events', paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 1,8, 5,14, 10,22],
+        'circle-color': ['match', ['get','type'], ...Object.entries(EVENT_COLORS).flat(), '#fff'] as any,
+        'circle-opacity': 0.15, 'circle-blur': 1,
+      }});
+      map.addLayer({ id: 'event-dots', type: 'circle', source: 'maritime-events', paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 1,4, 5,6, 10,9],
+        'circle-color': 'rgba(0,0,0,0.6)',
+        'circle-stroke-width': 2,
+        'circle-stroke-color': ['match', ['get','type'], ...Object.entries(EVENT_COLORS).flat(), '#fff'] as any,
+      }});
+      map.addLayer({ id: 'event-label', type: 'symbol', source: 'maritime-events', minzoom: 5, layout: {
+        'text-field': ['get','label'], 'text-size': 9, 'text-font': ['Open Sans Bold'],
+        'text-offset': [0, 1.6], 'text-allow-overlap': false,
+      }, paint: { 'text-color': ['match', ['get','type'], ...Object.entries(EVENT_COLORS).flat(), '#fff'] as any, 'text-halo-color': '#000', 'text-halo-width': 1 }});
 
       setMapReady(true);
     });
@@ -587,7 +621,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
       }
     });
     map.on('contextmenu', e => { e.preventDefault(); onRightClick?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }); });
-    map.on('moveend', () => { const c = map.getCenter(); onViewStateChange?.({ zoom: map.getZoom(), latitude: c.lat }); });
+    map.on('moveend', () => { const c = map.getCenter(); onViewStateChange?.({ zoom: map.getZoom(), latitude: c.lat, longitude: c.lng }); });
 
     // ── POPUP HELPER ──
     const popup = (coords: any, html: string) => {
@@ -812,7 +846,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     });
 
     // ── Generic hover for clickables ──
-    ['conflict-icons','cctv-dots','eq-circles','sat-dots','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','sigint-news-dots','balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','ioda-dots'].forEach(layer => {
+    ['conflict-icons','cctv-dots','eq-circles','sat-dots','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','sigint-news-dots','balloon-dots','rad-dots','ship-dots','event-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','ioda-dots'].forEach(layer => {
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -930,7 +964,13 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
       const cell = (label: string, value: string) => `<div><span style="color:#5C5A54;">${label}</span><br/><span style="color:#E8E6E0;">${value}</span></div>`;
       const nav = typeof raw.navStatus === 'number' ? (NAV_STATUS[raw.navStatus] || `Status ${raw.navStatus}`) : '—';
       const mmsiUrl = encodeURIComponent(raw.mmsi || '');
-      popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
+      const sanction = raw.sanction_id ? `
+        <div style="margin:0 0 8px;padding:6px 8px;border:1px solid #FF174480;background:#FF174418;border-radius:4px;font-size:9px;color:#FF8A80;">
+          <b style="color:#FF1744;">⚠ OFAC SDN MATCH</b> (by IMO/MMSI) · ${p.sanction_name} · ${p.sanction_programs || '—'}
+          <a href="https://www.opensanctions.org/entities/${encodeURIComponent(raw.sanction_id)}/" target="_blank" rel="noopener noreferrer" style="color:#FF8A80;text-decoration:underline;margin-left:4px;">OpenSanctions ↗</a>
+        </div>` : '';
+      popup(coords, `<div style="${pStyle}border:1px solid ${raw.sanction_id ? '#FF1744' : color}40;">
+        ${sanction}
         <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
           <span style="color:${color};font-size:12px;font-weight:700;letter-spacing:0.1em;">🚢 ${p.name || 'MMSI ' + p.mmsi}</span>
           <span style="color:#aaa;font-size:9px;">${escapeHtml(String(raw.type || 'unknown').toUpperCase())}</span>
@@ -1052,6 +1092,28 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
         </div>
         <div style="font-size:9px;color:#aaa;margin-top:6px;">Geopolitical baseline: ${p.geopolitical_risk} · Transit signal: ${p.disruption === 'NO_DATA' ? 'no data' : p.disruption}</div>
         <div style="font-size:8px;color:#5C5A54;margin-top:4px;">Transits: IMF PortWatch${raw.as_of ? ' · data to ' + p.as_of : ''}</div>
+      </div>`);
+    });
+
+    // ── Behaviour events ──
+    map.on('click', 'event-dots', e => {
+      const raw = e.features?.[0]?.properties as any;
+      if (!raw) return;
+      const p = escapeProps(raw);
+      const coords = (e.features![0].geometry as any).coordinates;
+      const color = EVENT_COLORS[raw.type] || '#fff';
+      const names: string[] = JSON.parse(raw.names || '[]').map(escapeHtml);
+      const mmsis: number[] = JSON.parse(raw.mmsi || '[]');
+      const fmt = (t: number) => new Date(t).toISOString().slice(11, 16) + 'Z';
+      popup(coords, `<div style="${pStyle}border:1px solid ${color}40;min-width:240px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <span style="color:${color};font-size:11px;font-weight:700;letter-spacing:0.1em;">${escapeHtml(EVENT_LABELS[raw.type] || raw.type)}</span>
+          <span style="color:#aaa;font-size:9px;">CONFIDENCE: ${escapeHtml(String(raw.confidence).toUpperCase())}</span>
+        </div>
+        <div style="font-size:10px;color:#E8E6E0;margin-bottom:4px;">${names.map((n, i) => `${n} <span style="color:#5C5A54;">(${mmsis[i] ?? ''})</span>`).join('<br/>')}</div>
+        <div style="font-size:9px;color:#aaa;line-height:1.4;">${p.detail}</div>
+        <div style="font-size:9px;color:#5C5A54;margin-top:4px;">Observed ${fmt(raw.start)} – ${fmt(raw.end)}</div>
+        <div style="font-size:8px;color:#5C5A54;margin-top:6px;">Heuristic on terrestrial AIS — a lead to check, not evidence.</div>
       </div>`);
     });
 
@@ -1216,8 +1278,9 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     if (!mapReady) return;
     setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank, live_ships: p.live_ships, anchored: p.anchored, moored: p.moored, congestion: p.congestion } })) : []);
     setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, risk: c.risk, geopolitical_risk: c.geopolitical_risk, disruption: c.disruption, note: c.note, transits_7d_avg: c.transits_7d_avg, transits_baseline_avg: c.transits_baseline_avg, tanker_transits_7d_avg: c.tanker_transits_7d_avg, change_pct: c.change_pct, change_vs_2023_pct: c.change_vs_2023_pct, live_ships: c.live_ships, as_of: data.maritime_transits_as_of } })) : []);
-    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || '', mmsi: s.mmsi, imo: s.imo, callsign: s.callsign, type: s.type || 'unknown', speed: s.speed, heading: s.heading, navStatus: s.navStatus, destination: s.destination, draught: s.draught, length: s.length, age_s: s.age_s } })) : []);
-  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, data.maritime_transits_as_of, activeLayers.maritime, setGeo]);
+    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || '', mmsi: s.mmsi, imo: s.imo, callsign: s.callsign, type: s.type || 'unknown', speed: s.speed, heading: s.heading, navStatus: s.navStatus, destination: s.destination, draught: s.draught, length: s.length, age_s: s.age_s, sanctioned: Boolean(s.sanction), sanction_id: s.sanction?.id, sanction_name: s.sanction?.name, sanction_programs: s.sanction?.programs?.join(', ') } })) : []);
+    setGeo('maritime-events', activeLayers.maritime && data.maritime_events ? data.maritime_events.map((ev: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ev.lng, ev.lat] }, properties: { type: ev.type, label: EVENT_LABELS[ev.type] || ev.type, confidence: ev.confidence, detail: ev.detail, names: JSON.stringify(ev.names), mmsi: JSON.stringify(ev.mmsi), start: ev.start, end: ev.end } })) : []);
+  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, data.maritime_events, data.maritime_transits_as_of, activeLayers.maritime, setGeo]);
 
   useEffect(() => {
     if (!mapReady) return;
@@ -1336,7 +1399,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     setVis(['infra-glow','infra-dots','infra-label'], activeLayers.infrastructure);
     setVis(['maritime-glow','maritime-dots','maritime-label'], activeLayers.maritime);
     setVis(['choke-glow','choke-dots','choke-label'], activeLayers.maritime);
-    setVis(['ship-dots','ship-label'], activeLayers.maritime);
+    setVis(['ship-heat','ship-dots','ship-label','ship-sanction-ring','event-glow','event-dots','event-label'], activeLayers.maritime);
     setVis(['news-glow','news-dots','news-label'], activeLayers.live_news);
     setVis(['sigint-news-glow','sigint-news-dots','sigint-news-label'], activeLayers.news_intel);
     setVis(['conflict-icons'], activeLayers.conflict_zones !== false);
@@ -1448,8 +1511,14 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
     const map = mapRef.current;
     try {
       (map as any).setProjection({ type: projection });
+      // Tilt after any camera animation in progress (e.g. the fly-to of a
+      // shared ?lat=&lon= link on load): easeTo would cancel it mid-flight.
+      const tilt = (pitch: number, duration: number) => {
+        if (map.isMoving()) map.once('moveend', () => map.easeTo({ pitch, duration }));
+        else map.easeTo({ pitch, duration });
+      };
       if (projection === 'globe') {
-        map.easeTo({ pitch: 20, duration: 1200 });
+        tilt(20, 1200);
         try {
           (map as any).setSky({
             'sky-color': '#04040A',
@@ -1461,7 +1530,7 @@ function NautikosMap({ data, activeLayers, onEntityClick, onMouseCoords, onRight
           });
         } catch (e) { console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e); }
       } else {
-        map.easeTo({ pitch: 0, duration: 800 });
+        tilt(0, 800);
       }
     } catch (e) {
       console.warn('Projection switch failed:', e);

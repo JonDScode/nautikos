@@ -4,7 +4,9 @@
  * Shared by /api/maritime, /api/markets and the supply-chain routes so no
  * route has to call another over HTTP.
  */
-import { getAisStatus, getVessels, type AisStatus, type Vessel } from './ais';
+import { ACTIVE_MS, getAisStatus, getAllVessels, type AisStatus, type Vessel } from './ais';
+import { detectBehavior, type BehaviorEvent } from './behavior';
+import { peekVesselSanctions } from '../sanctions';
 import { distanceKm, round } from './geo';
 import { getPortWatchSnapshot, type DisruptionLevel } from './portwatch';
 
@@ -208,10 +210,20 @@ export function getPorts(vessels: Vessel[] | null): PortStatus[] {
   });
 }
 
-/** Compact vessel record sent to the browser. */
-export type VesselDTO = Omit<Vessel, 'updatedAt' | 'typeCode'> & { age_s: number };
+export interface VesselSanction {
+  /** OpenSanctions entity id (https://www.opensanctions.org/entities/<id>/). */
+  id: string;
+  name: string;
+  programs: string[];
+}
 
-export function toVesselDTO(v: Vessel, now: number): VesselDTO {
+/** Compact vessel record sent to the browser. */
+export type VesselDTO = Omit<Vessel, 'updatedAt' | 'typeCode' | 'track'> & {
+  age_s: number;
+  sanction?: VesselSanction;
+};
+
+export function toVesselDTO(v: Vessel, now: number, sanction?: VesselSanction | null): VesselDTO {
   return {
     mmsi: v.mmsi,
     name: v.name,
@@ -228,25 +240,57 @@ export function toVesselDTO(v: Vessel, now: number): VesselDTO {
     draught: v.draught,
     length: v.length,
     age_s: Math.round((now - v.updatedAt) / 1000),
+    ...(sanction ? { sanction } : {}),
   };
 }
 
 export interface MaritimeSnapshot extends ChokepointsResult {
   ports: PortStatus[];
   ships: VesselDTO[];
+  /** Behaviour heuristics (AIS gaps, loitering, STS candidates). */
+  events: BehaviorEvent[];
+  /** Live vessels with an exact OFAC SDN match (IMO / MMSI). */
+  sanctioned_ships: number;
+  /** False while the OFAC list is still downloading. */
+  sanctions_ready: boolean;
   ais: AisStatus;
+}
+
+const EVENTS_TTL_MS = 60 * 1000;
+const g = globalThis as unknown as { __nautikosEvents?: { at: number; events: BehaviorEvent[] } };
+
+/** Behaviour events, recomputed at most once a minute. */
+function getEvents(all: Vessel[], now: number): BehaviorEvent[] {
+  const cached = g.__nautikosEvents;
+  if (cached && now - cached.at < EVENTS_TTL_MS) return cached.events;
+  const events = detectBehavior(all, now, PORTS);
+  g.__nautikosEvents = { at: now, events };
+  return events;
 }
 
 export async function getMaritimeSnapshot(): Promise<MaritimeSnapshot> {
   const now = Date.now();
   const ais = getAisStatus();
-  const vessels = ais.configured ? getVessels(now) : null;
+  const all = ais.configured ? getAllVessels(now) : null;
+  const vessels = all ? all.filter((v) => now - v.updatedAt <= ACTIVE_MS) : null;
   const { chokepoints, transits_as_of } = await getChokepoints(vessels);
+
+  const lookup = peekVesselSanctions();
+  let sanctioned = 0;
+  const ships = (vessels ?? []).map((v) => {
+    const hit = lookup?.(v);
+    if (hit) sanctioned++;
+    return toVesselDTO(v, now, hit ? { id: hit.id, name: hit.name, programs: hit.programs } : null);
+  });
+
   return {
     ports: getPorts(vessels),
     chokepoints,
     transits_as_of,
-    ships: (vessels ?? []).map((v) => toVesselDTO(v, now)),
+    ships,
+    events: all ? getEvents(all, now) : [],
+    sanctioned_ships: sanctioned,
+    sanctions_ready: lookup !== null,
     ais: getAisStatus(),
   };
 }

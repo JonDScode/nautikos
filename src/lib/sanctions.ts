@@ -48,6 +48,24 @@ interface LoadedList {
   entries: SanctionEntry[];
   /** Lower-cased, punctuation-stripped name/alias → entry. */
   byNormName: Map<string, SanctionEntry[]>;
+  /** Vessel identifiers ("IMO:9253325", "MMSI:352002470") → entry. */
+  byVesselId: Map<string, SanctionEntry>;
+}
+
+/**
+ * Keys for a vessel's OpenSanctions `identifiers` field, e.g.
+ * "352002470;3E2311;IMO9253325" → ["MMSI:352002470", "IMO:9253325"].
+ * Call signs are skipped: they are short and get reassigned. Exported for tests.
+ */
+export function vesselIdKeys(identifiers: string): string[] {
+  const keys: string[] = [];
+  for (const raw of identifiers.split(';')) {
+    const id = raw.trim();
+    const imo = /^IMO\s*(\d{7})$/i.exec(id);
+    if (imo) keys.push(`IMO:${imo[1]}`);
+    else if (/^\d{9}$/.test(id)) keys.push(`MMSI:${id}`);
+  }
+  return keys;
 }
 
 let cache: LoadedList | null = null;
@@ -140,10 +158,12 @@ async function loadList(): Promise<LoadedList> {
         sanctions: idx('sanctions'),
         first_seen: idx('first_seen'),
         last_seen: idx('last_seen'),
+        identifiers: idx('identifiers'),
       };
 
       const entries: SanctionEntry[] = [];
       const byNormName = new Map<string, SanctionEntry[]>();
+      const byVesselId = new Map<string, SanctionEntry>();
 
       for (let r = 1; r < rows.length; r++) {
         const row = rows[r];
@@ -161,6 +181,10 @@ async function loadList(): Promise<LoadedList> {
         };
         entries.push(entry);
 
+        if (entry.schema === 'Vessel' && i.identifiers >= 0) {
+          for (const key of vesselIdKeys(row[i.identifiers] || '')) byVesselId.set(key, entry);
+        }
+
         // Index every name + alias under its normalised form so an exact
         // (post-normalisation) match is O(1).
         const keys = new Set<string>([entry.name, ...entry.aliases].map(normName));
@@ -172,7 +196,7 @@ async function loadList(): Promise<LoadedList> {
         }
       }
 
-      const loaded = { fetchedAt: Date.now(), entries, byNormName };
+      const loaded = { fetchedAt: Date.now(), entries, byNormName, byVesselId };
       cache = loaded;
       return loaded;
     } catch (e) {
@@ -242,4 +266,23 @@ export async function search(
 export async function indexSize(): Promise<number> {
   const list = await loadList();
   return list.entries.length;
+}
+
+/**
+ * Exact OFAC match for a vessel by IMO or MMSI (no name matching: vessel
+ * names are reused and renamed far too often to match on).
+ *
+ * Non-blocking: returns null while the list is still downloading (the first
+ * call starts the download), so callers on a hot path never wait ~8 MB.
+ */
+export function peekVesselSanctions(): ((v: { imo?: number; mmsi?: number }) => SanctionEntry | null) | null {
+  if (!cache || Date.now() - cache.fetchedAt >= TTL_MS) {
+    loadList().catch((e) => console.warn('[NAUTIKOS] OFAC list unavailable:', e instanceof Error ? e.message : e));
+  }
+  const list = cache;
+  if (!list) return null;
+  return ({ imo, mmsi }) =>
+    (imo ? list.byVesselId.get(`IMO:${imo}`) : undefined) ??
+    (mmsi ? list.byVesselId.get(`MMSI:${mmsi}`) : undefined) ??
+    null;
 }
